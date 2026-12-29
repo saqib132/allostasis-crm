@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the no-show CRM works</title>
+<meta name="claude:search" content="A complete workflow map of a no-show rebooking CRM: lead stages, how Calendly, Outlook, Slack, n8n and Supabase connect, and the email sequence states, drawn as diagrams. Below them is every use case with its trigger, result, Slack message and timeline entry, searchable, plus a plain-text copy to paste into an AI model. Dark page with pale blue accents, like a system playbook or flowchart spec.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#000;--panel:#111;--line:#2a2a2a;--ink:#fff;--muted:#b9b9b9;--accent:#A7D8EF;--h:'Poppins',Arial,sans-serif;--b:'Work Sans',Arial,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--b);overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+a{color:var(--accent)}
+h1,h2,h3{font-family:var(--h);line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,50px);text-transform:uppercase;letter-spacing:.02em}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:8px}
+h3{font-size:17px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding:40px 0 8px}
+.lede{font-size:18px;color:var(--muted);max-width:68ch;margin:14px 0 0}
+.lede b{color:var(--ink);font-weight:600}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-top:20px}
+nav .scroll{display:flex;gap:6px;padding:10px 0}
+nav a{flex:none;text-decoration:none;color:var(--muted);font:600 14px var(--h);padding:8px 12px;border-radius:4px;border:1px solid var(--line)}
+nav a:hover,nav a:focus-visible{color:var(--bg);background:var(--accent);border-color:var(--accent)}
+@media(max-width:900px){nav{position:static}}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+.sub{color:var(--muted);max-width:70ch;margin:0 0 18px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+figure svg{display:block;width:100%;height:auto;color:var(--ink);font-family:var(--b)}
+figcaption{color:var(--muted);font-size:14px;margin-top:10px}
+.hero-fig{margin-top:26px}
+svg .box{fill:#0a0a0a;stroke:var(--line);stroke-width:1.5}
+svg .hot{stroke:var(--accent);stroke-width:2}
+svg .pill{fill:none;stroke:var(--muted);stroke-dasharray:4 4}
+svg .t{font:600 15px var(--h);fill:currentColor}
+svg .s{font-size:12px;fill:var(--muted)}
+svg .lab{font-size:12px;fill:currentColor;paint-order:stroke;stroke:var(--panel);stroke-width:9px;stroke-linejoin:round}
+svg .lab.a{fill:var(--accent)}
+svg .ln{stroke:currentColor;stroke-width:1.5;fill:none}
+svg .ln.a{stroke:var(--accent)}
+svg .ln.d{stroke-dasharray:5 4}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+.card h3{margin-bottom:4px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+.key{font:600 12px var(--b);color:var(--accent)}
+dl.facts{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr);gap:8px 20px;margin:18px 0 0}
+dl.facts dt{color:var(--muted);font-size:15px}dl.facts dd{margin:0}
+@media(max-width:600px){dl.facts{grid-template-columns:minmax(0,1fr)}dl.facts dd{margin-bottom:8px}}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0 10px}
+input[type=search]{font:16px var(--b);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px;min-height:44px;width:min(100%,420px)}
+input:focus-visible,button:focus-visible,nav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.count{color:var(--muted);font-size:14px}
+.group{margin-top:28px}
+.group>h3{font-size:20px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.group>h3 span{font:500 14px var(--b);color:var(--muted)}
+.case{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-top:10px}
+.case header{padding:0;display:flex;gap:10px;align-items:baseline}
+.case .id{font:700 14px var(--h);color:var(--accent);flex:none}
+.case h4{margin:0;font:600 16px var(--h)}
+.case .row{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:4px 12px;margin-top:8px;font-size:15px}
+.case .row b{color:var(--muted);font-weight:500}
+.case ul{margin:0;padding-left:18px}
+.case li+li{margin-top:2px}
+@media(max-width:600px){.case .row{grid-template-columns:minmax(0,1fr)}.case .row b{margin-top:6px}}
+.empty{color:var(--muted);margin-top:20px}
+.timers{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:8px}
+.timers li{display:grid;grid-template-columns:minmax(0,18em) minmax(0,1fr);gap:4px 20px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.timers b{font-weight:600}
+@media(max-width:600px){.timers li{grid-template-columns:minmax(0,1fr)}}
+button{font:600 14px var(--h);letter-spacing:.08em;text-transform:uppercase;color:var(--bg);background:var(--accent);border:0;border-radius:4px;min-height:44px;padding:10px 18px;cursor:pointer}
+button:hover{background:var(--ink)}
+pre#ai{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;max-height:520px;overflow:auto;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;color:var(--muted)}
+footer{padding:30px 0 50px;color:var(--muted);font-size:14px}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>How the no-show CRM works</h1>
+  <p class="lede">Every person who books a free consultation, or fills in the coaching-call form, becomes a lead. Form applicants are sorted into Good fit or Not a fit from Slack. <b>The CRM finds out if they showed up, emails no-shows until they rebook, and stops the moment they book or reply.</b> Justin only steps in through Slack buttons or the CRM website, where he can also email and reply to leads from Outlook without leaving the CRM. Below: the diagrams, then every single case, then a plain-text copy for training an AI.</p>
+</header>
+
+<figure class="hero-fig">
+<svg viewBox="0 0 1040 600" role="img" aria-label="Lead stages: a booking creates an Upcoming lead. From Upcoming they go to Session done if they showed up, No-show if they missed it, or Not interested if they cancel. No-shows go back to Upcoming when they rebook. Replies lead to Client or Not interested.">
+  <defs>
+    <marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker>
+    <marker id="m1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#A7D8EF"/></marker>
+  </defs>
+  <rect class="pill" x="20" y="36" width="170" height="48" rx="24"/>
+  <text class="s" x="105" y="57" text-anchor="middle">Past Calendly</text>
+  <text class="s" x="105" y="72" text-anchor="middle">bookings import</text>
+  <rect class="pill" x="20" y="236" width="170" height="48" rx="24"/>
+  <text class="t" x="105" y="257" text-anchor="middle" style="font-size:13px">Books a</text>
+  <text class="t" x="105" y="273" text-anchor="middle" style="font-size:13px">consultation</text>
+
+  <rect class="box" x="300" y="30" width="180" height="60" rx="8"/>
+  <text class="t" x="390" y="56" text-anchor="middle">New</text>
+  <text class="s" x="390" y="74" text-anchor="middle">nothing automatic</text>
+  <rect class="box hot" x="300" y="230" width="180" height="60" rx="8"/>
+  <text class="t" x="390" y="256" text-anchor="middle">Upcoming</text>
+  <text class="s" x="390" y="274" text-anchor="middle">Slack asks at +30 min</text>
+  <rect class="box" x="300" y="500" width="180" height="60" rx="8"/>
+  <text class="t" x="390" y="526" text-anchor="middle">Not interested</text>
+  <text class="s" x="390" y="544" text-anchor="middle">emails stopped</text>
+  <rect class="box" x="650" y="40" width="180" height="60" rx="8"/>
+  <text class="t" x="740" y="66" text-anchor="middle">Session done</text>
+  <text class="s" x="740" y="84" text-anchor="middle">showed up</text>
+  <rect class="box hot" x="650" y="420" width="180" height="60" rx="8"/>
+  <text class="t" x="740" y="446" text-anchor="middle">No-show</text>
+  <text class="s" x="740" y="464" text-anchor="middle">5 rebook emails start</text>
+  <rect class="box" x="870" y="230" width="150" height="60" rx="8"/>
+  <text class="t" x="945" y="256" text-anchor="middle">Client</text>
+  <text class="s" x="945" y="274" text-anchor="middle">stays Client</text>
+
+  <line class="ln d" x1="190" y1="60" x2="298" y2="60" marker-end="url(#m1)"/>
+  <text class="lab" x="244" y="64" text-anchor="middle">imported</text>
+  <line class="ln a" x1="190" y1="260" x2="298" y2="260" marker-end="url(#m1a)"/>
+  <text class="lab a" x="244" y="264" text-anchor="middle">CRM 1</text>
+  <path class="ln" d="M350,229 C350,182 430,182 430,226" marker-end="url(#m1)"/>
+  <text class="lab" x="390" y="172" text-anchor="middle">Justin cancels: stays, call cleared</text>
+  <line class="ln" x1="482" y1="248" x2="648" y2="82" marker-end="url(#m1)"/>
+  <text class="lab" x="565" y="160" text-anchor="middle">Showed up button,</text>
+  <text class="lab" x="565" y="175" text-anchor="middle">or 24h with no mark</text>
+  <line class="ln a" x1="482" y1="272" x2="648" y2="436" marker-end="url(#m1a)"/>
+  <text class="lab a" x="560" y="322">No-show button</text>
+  <text class="lab a" x="560" y="337">or Calendly mark</text>
+  <line class="ln a" x1="648" y1="462" x2="454" y2="293" marker-end="url(#m1a)"/>
+  <text class="lab a" x="572" y="424" text-anchor="end">rebooks:</text>
+  <text class="lab a" x="572" y="439" text-anchor="end">emails stop</text>
+  <line class="ln" x1="390" y1="291" x2="390" y2="497" marker-end="url(#m1)"/>
+  <text class="lab" x="390" y="398" text-anchor="middle">they cancel</text>
+  <line class="ln" x1="700" y1="481" x2="484" y2="535" marker-end="url(#m1)"/>
+  <text class="lab" x="596" y="512" text-anchor="middle">reply, then Not interested button</text>
+  <line class="ln" x1="832" y1="72" x2="928" y2="227" marker-end="url(#m1)"/>
+  <text class="lab" x="884" y="146" text-anchor="middle">Client button</text>
+  <text class="lab" x="884" y="161" text-anchor="middle">or by hand</text>
+  <line class="ln" x1="832" y1="448" x2="928" y2="293" marker-end="url(#m1)"/>
+  <text class="lab" x="884" y="370" text-anchor="middle">reply, then</text>
+  <text class="lab" x="884" y="385" text-anchor="middle">Client button</text>
+</svg>
+<figcaption>The lead's journey. Blue is the main no-show path. Anyone except a Client goes back to Upcoming when they book a consultation again (B5). By hand, Justin can move anyone to any stage (M1).</figcaption>
+</figure>
+</div>
+
+<nav aria-label="Sections"><div class="wrap scroll">
+  <a href="#stages">Stages</a><a href="#system">How the parts connect</a><a href="#emails">Email states</a><a href="#cases">Every case</a><a href="#timing">Timing</a><a href="#ai">Copy for AI</a>
+</div></nav>
+
+<div class="wrap">
+<section id="stages">
+  <h2>Six stages, one email sequence</h2>
+  <p class="sub">The stage says where someone is. Separately, each lead can be in one email sequence. Moving stage stops any emails that were running.</p>
+  <div class="grid" id="stage-cards"></div>
+  <dl class="facts" id="facts"></dl>
+</section>
+
+<section id="system">
+  <h2>Supabase decides, n8n does the work</h2>
+  <p class="sub">Outside services push events into n8n. Every change goes through the same database functions, whether it comes from n8n, Slack or the CRM website. A free 5-minute check in Supabase wakes three workflows only when there is work, which keeps n8n runs low.</p>
+  <figure>
+  <svg viewBox="0 0 1040 560" role="img" aria-label="System map: Calendly, Outlook and Slack connect to seven n8n workflows. All workflows read and write the Supabase database, which also wakes CRM 2, 3 and 5 every 5 minutes when work is due. The CRM website uses the same database functions.">
+    <defs>
+      <marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker>
+      <marker id="m2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#A7D8EF"/></marker>
+    </defs>
+    <rect class="box" x="20" y="20" width="280" height="64" rx="8"/>
+    <text class="t" x="160" y="47" text-anchor="middle">Calendly</text>
+    <text class="s" x="160" y="66" text-anchor="middle">bookings, cancels, no-show marks</text>
+    <rect class="box" x="330" y="20" width="258" height="64" rx="8"/>
+    <text class="t" x="459" y="47" text-anchor="middle">Outlook</text>
+    <text class="s" x="459" y="66" text-anchor="middle">Justin's inbox, sends and receives</text>
+    <rect class="box" x="620" y="20" width="400" height="64" rx="8"/>
+    <text class="t" x="820" y="47" text-anchor="middle">Slack #crm-updates</text>
+    <text class="s" x="820" y="66" text-anchor="middle">alerts and buttons for Justin</text>
+
+    <g id="wf"></g>
+
+    <rect class="box hot" x="20" y="360" width="1000" height="80" rx="8"/>
+    <text class="t" x="520" y="388" text-anchor="middle">Supabase database</text>
+    <text class="s" x="520" y="408" text-anchor="middle">Leads, timeline, sequences, settings. Every rule is a database function, used by n8n, Slack and the website alike.</text>
+    <text class="s" x="520" y="426" text-anchor="middle" style="fill:#A7D8EF">Free check every 5 minutes: wakes CRM 2, 3 or 5 only when something is due. Cap: 60 a day, 700 in 30 days.</text>
+    <rect class="box" x="340" y="484" width="360" height="64" rx="8"/>
+    <text class="t" x="520" y="511" text-anchor="middle">CRM website</text>
+    <text class="s" x="520" y="530" text-anchor="middle">leads, dashboard, emails, settings</text>
+    <line class="ln" x1="520" y1="442" x2="520" y2="482" marker-start="url(#m2)" marker-end="url(#m2)"/>
+    <text class="lab" x="530" y="467">same functions</text>
+
+    <line class="ln" x1="88" y1="86" x2="88" y2="188" marker-end="url(#m2)"/>
+    <text class="lab" x="88" y="130" text-anchor="middle">bookings and</text>
+    <text class="lab" x="88" y="145" text-anchor="middle">cancels, instant</text>
+    <line class="ln" x1="232" y1="188" x2="232" y2="86" marker-end="url(#m2)"/>
+    <text class="lab" x="232" y="130" text-anchor="middle">no-show mark?</text>
+    <text class="lab" x="232" y="145" text-anchor="middle">canceled?</text>
+    <line class="ln" x1="336" y1="188" x2="292" y2="86" marker-end="url(#m2)"/>
+    <text class="lab" x="316" y="170" text-anchor="middle">rebooked?</text>
+    <line class="ln" x1="400" y1="188" x2="400" y2="86" marker-end="url(#m2)"/>
+    <text class="lab" x="400" y="130" text-anchor="middle">sends emails</text>
+    <line class="ln" x1="520" y1="86" x2="520" y2="188" marker-end="url(#m2)"/>
+    <text class="lab" x="520" y="130" text-anchor="middle">new mail,</text>
+    <text class="lab" x="520" y="145" text-anchor="middle">every 5 min</text>
+    <line class="ln" x1="576" y1="188" x2="636" y2="86" marker-end="url(#m2)"/>
+    <text class="lab" x="606" y="112" text-anchor="middle">reply alert</text>
+    <line class="ln" x1="664" y1="188" x2="664" y2="86" marker-end="url(#m2)"/>
+    <text class="lab" x="664" y="150" text-anchor="middle">showed up?</text>
+    <line class="ln" x1="808" y1="86" x2="808" y2="188" marker-end="url(#m2)"/>
+    <text class="lab" x="808" y="130" text-anchor="middle">button clicks</text>
+    <line class="ln" x1="952" y1="188" x2="952" y2="86" marker-end="url(#m2)"/>
+    <text class="lab" x="952" y="130" text-anchor="middle">error alerts</text>
+  </svg>
+  <figcaption>Black arrows: data moving between services. Blue dashed arrows: Supabase waking a workflow. Every workflow also reads and writes the database (short arrows into Supabase). CRM 1 and CRM 3 also post to Slack (bookings, cancels, failed sends).</figcaption>
+  </figure>
+  <div class="grid" id="wf-cards"></div>
+</section>
+
+<section id="emails">
+  <h2>Emails stop on their own</h2>
+  <p class="sub">A sequence runs until the last email, or stops early the moment the lead books, replies, bounces or moves stage. Justin decides what happens after a reply.</p>
+  <figure>
+  <svg viewBox="0 0 1040 340" role="img" aria-label="Email sequence states: a sequence starts Running. Running can be Paused and resumed. A real reply moves it to Replied, where Continue sends it back to Running. Booking, moving stage, a bounce or Stop moves it to Stopped. Sending the last email makes it Finished.">
+    <defs>
+      <marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker>
+      <marker id="m3a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#A7D8EF"/></marker>
+    </defs>
+    <rect class="pill" x="20" y="140" width="170" height="50" rx="25"/>
+    <text class="s" x="105" y="170" text-anchor="middle" style="fill:currentColor">Not in a sequence</text>
+    <rect class="box hot" x="300" y="137" width="170" height="56" rx="8"/>
+    <text class="t" x="385" y="162" text-anchor="middle">Running</text>
+    <text class="s" x="385" y="180" text-anchor="middle">sends on schedule</text>
+    <rect class="box" x="300" y="264" width="170" height="56" rx="8"/>
+    <text class="t" x="385" y="289" text-anchor="middle">Paused</text>
+    <text class="s" x="385" y="307" text-anchor="middle">keeps its place</text>
+    <rect class="box" x="640" y="10" width="180" height="56" rx="8"/>
+    <text class="t" x="730" y="35" text-anchor="middle">Replied</text>
+    <text class="s" x="730" y="53" text-anchor="middle">Slack asks Justin</text>
+    <rect class="box" x="640" y="137" width="180" height="56" rx="8"/>
+    <text class="t" x="730" y="162" text-anchor="middle">Stopped</text>
+    <text class="s" x="730" y="180" text-anchor="middle">reason saved</text>
+    <rect class="box" x="640" y="264" width="180" height="56" rx="8"/>
+    <text class="t" x="730" y="289" text-anchor="middle">Finished</text>
+    <text class="s" x="730" y="307" text-anchor="middle">all emails sent</text>
+
+    <line class="ln a" x1="190" y1="165" x2="298" y2="165" marker-end="url(#m3a)"/>
+    <text class="lab a" x="244" y="169" text-anchor="middle">starts</text>
+    <line class="ln" x1="335" y1="194" x2="335" y2="262" marker-end="url(#m3)"/>
+    <text class="lab" x="335" y="218" text-anchor="middle">pause, or</text>
+    <text class="lab" x="335" y="233" text-anchor="middle">send failed</text>
+    <line class="ln" x1="435" y1="262" x2="435" y2="195" marker-end="url(#m3)"/>
+    <text class="lab" x="435" y="246" text-anchor="middle">resume</text>
+    <line class="ln" x1="472" y1="150" x2="638" y2="48" marker-end="url(#m3)"/>
+    <text class="lab" x="555" y="103" text-anchor="middle">real reply</text>
+    <path class="ln a" d="M640,22 C500,0 420,50 405,135" marker-end="url(#m3a)"/>
+    <text class="lab a" x="500" y="20" text-anchor="middle">Continue</text>
+    <line class="ln" x1="472" y1="165" x2="638" y2="165" marker-end="url(#m3)"/>
+    <text class="lab" x="555" y="160" text-anchor="middle">booked, moved,</text>
+    <text class="lab" x="555" y="175" text-anchor="middle">bounced, Stop</text>
+    <line class="ln" x1="472" y1="182" x2="638" y2="288" marker-end="url(#m3)"/>
+    <text class="lab" x="555" y="240" text-anchor="middle">last email sent</text>
+  </svg>
+  <figcaption>Continue also works from Stopped or Paused, as long as the lead is still in the sequence's stage and emails are left. From Stopped or Finished, a sequence can be started again from the CRM.</figcaption>
+  </figure>
+  <div class="grid" id="seq-cards"></div>
+</section>
+
+<section id="cases">
+  <h2>Every case, one by one</h2>
+  <p class="sub">What triggers it, what the CRM does, what Slack says and what goes on the lead's timeline. Ids stay the same, so you can point at a case: "what happens in R4?"</p>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search cases, e.g. cancel, reply, bounce" aria-label="Search cases">
+    <span class="count" id="count" role="status"></span>
+  </div>
+  <div id="case-list"></div>
+  <p class="empty" id="empty" hidden>No case matches that search.</p>
+</section>
+
+<section id="timing">
+  <h2>When things happen</h2>
+  <ul class="timers" id="timers"></ul>
+</section>
+
+<section id="ai">
+  <h2>Copy for AI</h2>
+  <p class="sub">The same rules as plain text. Paste it into any AI model (ChatGPT, Claude, a custom GPT or an agent's instructions) and it can answer how the CRM behaves in any case. A copy is also saved as CRM_HOW_IT_WORKS.md in the CRM project's docs folder.</p>
+  <div class="tools"><button type="button" id="copy">Copy all text</button><span class="count" id="copied" role="status"></span></div>
+  <pre id="ai"></pre>
+</section>
+
+<footer id="foot"></footer>
+</div>
+
+<script src="data.js"></script>
+<script src="spec.js"></script>
+<script>
+{
+  const C = window.CRM;
+  const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = id => document.getElementById(id);
+
+  $('stage-cards').innerHTML = C.stages.map(([n, k, d]) => `<div class="card"><h3>${e(n)}</h3><span class="key">${e(k)}</span><p>${e(d)}</p></div>`).join('');
+  $('facts').innerHTML = C.facts.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('');
+  $('seq-cards').innerHTML = C.seqStates.map(([n, d]) => `<div class="card"><h3>${e(n)}</h3><p>${e(d)}</p></div>`).join('');
+  $('wf-cards').innerHTML = C.workflows.map(([id, n, t, d]) => `<div class="card"><span class="key">${e(id)}</span><h3>${e(n)}</h3><p>Starts when: ${e(t)}. ${e(d)}</p></div>`).join('');
+  $('timers').innerHTML = C.timers.map(([k, v]) => `<li><b>${e(k)}</b><span>${e(v)}</span></li>`).join('');
+
+  // Workflow boxes in the system map, plus their database arrows. CRM 2, 3 and 5 also get a blue "wakes" arrow.
+  const order = [['CRM 1', 'Booking sync'], ['CRM 2', 'No-show check'], ['CRM 3', 'Email sender'], ['CRM 4', 'Reply watcher'], ['CRM 5', 'Show-up question'], ['CRM 6', 'Slack buttons'], ['CRM 0', 'Error alerts']];
+  const woken = ['CRM 2', 'CRM 3', 'CRM 5'];
+  $('wf').innerHTML = order.map(([id, n], i) => {
+    const x = 20 + i * 144, cx = x + 68, w = woken.includes(id);
+    return `<rect class="box${w ? ' hot' : ''}" x="${x}" y="190" width="136" height="72" rx="8"/>
+      <text class="t" x="${cx}" y="220" text-anchor="middle">${id}</text>
+      <text class="s" x="${cx}" y="240" text-anchor="middle">${n}</text>
+      <line class="ln" x1="${w ? cx - 14 : cx}" y1="264" x2="${w ? cx - 14 : cx}" y2="358" marker-end="url(#m2)"/>
+      ${w ? `<line class="ln a d" x1="${cx + 14}" y1="358" x2="${cx + 14}" y2="264" marker-end="url(#m2a)"/><text class="lab a" x="${cx + 14}" y="316" text-anchor="middle">wakes</text>` : ''}`;
+  }).join('');
+
+  const caseHTML = c => `<article class="case" data-text="${e([c.id, c.t, c.when, ...c.then, c.slack, c.log].join(' ').toLowerCase())}">
+    <header><span class="id">${e(c.id)}</span><h4>${e(c.t)}</h4></header>
+    <div class="row"><b>When</b><span>${e(c.when)}</span>
+    <b>Then</b>${c.then.length > 1 ? `<ul>${c.then.map(x => `<li>${e(x)}</li>`).join('')}</ul>` : `<span>${e(c.then[0])}</span>`}
+    ${c.slack ? `<b>Slack</b><span>${c.slackChannel ? `<em>${e(c.slackChannel)}:</em> ` : ''}${e(c.slack)}</span>` : ''}
+    ${c.log ? `<b>Timeline</b><span>${e(c.log)}</span>` : ''}</div></article>`;
+  $('case-list').innerHTML = C.groups.map(g => `<div class="group" data-g><h3>${e(g.name)} <span>${e(g.by)}</span></h3>${g.cases.map(caseHTML).join('')}</div>`).join('');
+
+  const total = C.groups.reduce((n, g) => n + g.cases.length, 0);
+  const filter = () => {
+    const q = $('q').value.trim().toLowerCase();
+    let shown = 0;
+    document.querySelectorAll('.group[data-g]').forEach(g => {
+      let any = 0;
+      g.querySelectorAll('.case').forEach(c => { const ok = !q || c.dataset.text.includes(q); c.hidden = !ok; if (ok) any++; });
+      g.hidden = !any; shown += any;
+    });
+    $('count').textContent = q ? `${shown} of ${total} cases` : `${total} cases`;
+    $('empty').hidden = shown > 0;
+  };
+  $('q').addEventListener('input', filter);
+  filter();
+
+  const text = window.crmText(C);
+  $('ai').textContent = text;
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); $('copied').textContent = 'Copied.'; }
+    catch (err) { $('copied').textContent = 'Copy was blocked. Select the text below and copy it.'; }
+  });
+  $('foot').textContent = `Updated ${C.updated}. Built from the live Supabase functions, n8n workflows CRM 0 to CRM 7 and the coaching-call form workflow. When the CRM changes, this page should change with it.`;
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

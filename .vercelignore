@@ -1,0 +1,12 @@
+DATABASE.md
+.DS_Store
+.env*
+.vercel
+.gitignore
+.vercelignore
+
+docs
+mcp
+supabase
+n8n
+README.md
