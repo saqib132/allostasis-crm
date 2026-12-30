@@ -20,4 +20,14 @@ The database checks for new work every 5 minutes (pg_cron) and wakes the n8n aut
 
 - `config.js` holds the Supabase project URL and its publishable key. That key is meant to be public: it is visible to anyone using the site, and row level security only lets signed-in, approved users read data.
 - No lead data, secret keys or webhook addresses are stored in this repo. Local secrets live in `.env.local`, which git ignores.
-- To deploy, run `npx vercel deploy --prod` from this folder. `.vercelignore` keeps the docs, MCP server and repo files off the live site.
+- `.vercelignore` keeps the docs, MCP server and repo files off the live site.
+
+## Deploying and rolling back
+
+The live site deploys from GitHub (Vercel is connected to this repo).
+
+- **Going live:** merging into `main` deploys to production. Work happens on other branches first; each pushed branch gets a private preview link (Vercel login required).
+- **Undo the last release (seconds, no rebuild):** Vercel dashboard > allostasis-crm > Deployments > the previous production deployment > Instant Rollback. Works from any browser, including a phone.
+  From a terminal in this folder: `npx vercel rollback`.
+- **Go back further:** on GitHub, revert the commit or merged pull request that caused the problem. Vercel deploys the result automatically.
+- **After a rollback:** Vercel stops auto-deploying until a deployment is promoted again (dashboard > Deployments > Promote, or `npx vercel promote <url>`).
