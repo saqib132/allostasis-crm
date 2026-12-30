@@ -75,9 +75,9 @@ which logs `payment_refunded` and lowers `paid_cents` but never changes the stag
 
 The "Summarize" button in a lead's panel calls the Edge Function `lead-summary` (source in `supabase/functions/lead-summary/`).
 It checks the caller is signed in and on the access list (`crm_access_check`), reads the lead, timeline, answers, bookings
-and payments with the caller's token, and asks OpenAI for 4 short lines (Who / So far / Now / Next). The lead's email address
+and payments with the caller's token, and asks OpenAI for 3 short lines (Who / So far / Now). The lead's email address
 and phone number are never sent. The result is saved in `lead_summaries`; clicking again returns the saved one (free) until
-something new lands on the timeline. "Write again" forces a fresh one.
+something new lands on the timeline. "Generate again" forces a fresh one.
 Secrets: `OPENAI_API_KEY` (required) and `OPENAI_MODEL` (optional, default `gpt-6-luna`, the cheapest OpenAI text model in
 Dec 2026; falls back to `gpt-4o-mini` if that model is refused). Each summary costs a fraction of a cent. Uses no n8n runs.
 
