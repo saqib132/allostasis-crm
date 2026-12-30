@@ -398,6 +398,10 @@ table.grid { width: 100%; min-width: 900px; border-collapse: separate; border-sp
 .seq-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .seq-card-head .field-label { margin: 0; }
 .seq-card-head .progress { margin-left: auto; }
+.summary-card .sum-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.sum-text { margin: 0; white-space: pre-line; line-height: 1.55; }
+.sum-stale { color: var(--accent); }
+.spinner-sm { width: 13px; height: 13px; border-width: 2px; }
 .start-seq { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .start-seq select { width: auto; min-width: 180px; padding: 6px 28px 6px 10px; font-size: 13px; }
 

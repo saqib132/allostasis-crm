@@ -1,5 +1,5 @@
 // The side panel that opens when you click a lead.
-import { fetchLead, fetchActivities, fetchPayments, addNote, fetchStepsFor, fetchSettings, fetchOutbox, dismissOutbox, queueEmail } from './api.js';
+import { fetchLead, fetchActivities, fetchPayments, fetchSummary, summarizeLead, addNote, fetchStepsFor, fetchSettings, fetchOutbox, dismissOutbox, queueEmail } from './api.js';
 import { composeEmail } from './compose.js';
 import { planEmails, planOptions, renderSchedule, stopText } from './schedule.js';
 import { LOG_KINDS, logActivityFor } from './logging.js';
@@ -96,6 +96,21 @@ function seqNote(lead, settings) {
   }
 }
 
+// The AI summary card. stale = something new happened on the timeline since it was written.
+function summaryInner(sum, acts) {
+  const newest = acts[0]?.occurred_at;
+  const stale = sum && newest && (!sum.based_on_activity_at || new Date(newest) > new Date(sum.based_on_activity_at));
+  return `
+    <div class="seq-card-head">
+      <span class="field-label">Summary</span>
+      ${sum ? `<span class="muted small" title="${esc(fmtLong(sum.created_at))}${sum.model ? ` · ${esc(sum.model)}` : ''}">Written ${esc(rel(sum.created_at))}</span>` : ''}
+      ${stale ? '<span class="sum-stale small">New activity since</span>' : ''}
+      <button class="btn btn-sm ${sum && !stale ? 'btn-secondary' : ''} sum-btn" data-summarize data-force="${sum && !stale ? '1' : ''}">${sum ? (stale ? 'Update summary' : 'Write again') : 'Summarize'}</button>
+    </div>
+    ${sum ? `<p class="sum-text">${esc(sum.summary)}</p>`
+      : '<p class="guidance">A few lines on who this person is, what has happened so far, and the next step. Written by AI from their timeline; their email address and phone number are not shared.</p>'}`;
+}
+
 function kv(rows) {
   const shown = rows.filter(([, v]) => v);
   if (!shown.length) return '<p class="muted small">Nothing recorded.</p>';
@@ -105,9 +120,9 @@ function kv(rows) {
 async function render(keepScroll) {
   const id = openId;
   const scroll = panel().querySelector('.drawer-body:not([hidden])')?.scrollTop || 0;
-  let lead, acts, outbox = [], payments = [], stepsBy = {}, settings = null;
+  let lead, acts, outbox = [], payments = [], summary = null, stepsBy = {}, settings = null;
   try {
-    [lead, acts, outbox, payments] = await Promise.all([fetchLead(id), fetchActivities(id), fetchOutbox(id).catch(() => []), fetchPayments(id).catch(() => [])]);
+    [lead, acts, outbox, payments, summary] = await Promise.all([fetchLead(id), fetchActivities(id), fetchOutbox(id).catch(() => []), fetchPayments(id).catch(() => []), fetchSummary(id).catch(() => null)]);
     if (lead) {
       // Steps for the sequence that is live, plus every sequence you could continue or start, for the previews.
       const live = lead.seq_id && ['running', 'paused'].includes(lead.seq_state);
@@ -165,6 +180,7 @@ async function render(keepScroll) {
         <button class="btn btn-sm" data-compose>Send email</button>
         ${Object.entries(LOG_KINDS).map(([k, v]) => `<button class="btn btn-sm btn-secondary" data-log="${k}">${esc(v.button)}</button>`).join('')}
       </div>
+      <section class="status-card summary-card" data-summary aria-live="polite">${summaryInner(summary, acts)}</section>
       <section class="status-card">
         <div class="status-row">
           <label class="stage-select" title="Moving a lead stops its current emails and can start the new stage's sequence.">
@@ -278,6 +294,25 @@ async function render(keepScroll) {
     </div>`;
 
   panel().querySelector('.drawer-close').onclick = closeDrawer;
+  const wireSummary = () => {
+    const card = panel().querySelector('[data-summary]');
+    const btn = card?.querySelector('[data-summarize]');
+    if (!btn) return;
+    btn.onclick = async () => {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner spinner-sm"></span> Writing…';
+      try {
+        const res = await summarizeLead(lead.id, btn.dataset.force === '1');
+        if (lead.id !== openId) return;
+        card.innerHTML = summaryInner(res, acts);
+      } catch (e) {
+        toast('Could not write the summary: ' + e.message);
+        card.innerHTML = summaryInner(summary, acts);
+      }
+      wireSummary();
+    };
+  };
+  wireSummary();
   panel().querySelectorAll('[data-tab]').forEach(t => {
     t.onclick = () => {
       activeTab = t.dataset.tab;

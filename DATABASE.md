@@ -15,6 +15,7 @@ Plain-words guide for whoever changes this next (you, or Claude Code in a later 
 | `crm_settings` | (single row) | Global switches, e.g. pause all sending. |
 | `sequence_enrollments` | `lead_id` (deleted with the lead), `seq_id` | One row per time a lead was on a sequence: started, ended, end state and reason, last email. Filled by the `leads_track_enrollment` trigger, read by `crm_sequence_stats` for the Analytics view. Never written by the app. |
 | `payments` | Stripe charge (`stripe_charge_id`, unique) | Every successful Stripe payment, written only by the Stripe workflow in n8n through `crm_record_payment` / `crm_record_refund` (service role). `lead_id` is set when the payer's email matches a lead; payments from people not in the CRM stay unlinked and the `leads_link_payments` trigger attaches them when that email shows up later (history only, stage unchanged). Deleting a lead unlinks its payments. `leads.paid_cents` is the lead's total minus refunds, kept up to date by `private.crm_recalc_paid`. |
+| `lead_summaries` | `lead_id` (one per lead) | The AI summary shown at the top of a lead's panel. Written only by the `lead-summary` Edge Function, with the signed-in user's token (RLS: allowed users only). `based_on_activity_at` is the newest timeline entry it read; when a newer entry exists the panel shows "New activity since" and the next click writes a fresh one. Deleting a lead deletes its summary. |
 
 Calls set or moved by hand (`crm_move_call`, from the lead panel or Claude): `leads.call_set_by_hand` is true, the lead is unlinked from its old
 Calendly booking, and that booking gets `moved_by_hand_at` / `moved_to`. The next Calendly booking sets the flag back to false.
@@ -69,6 +70,16 @@ The n8n workflow "Stripe failed + successful" posts each payment to Slack and al
 A payment whose email matches a lead logs `payment_received` on the timeline and moves the lead to Client
 (any amount, Saqib 12/31; stops a running sequence, starts none). Refunds (`charge.refunded`) call `crm_record_refund`,
 which logs `payment_refunded` and lowers `paid_cents` but never changes the stage. The same charge sent twice is ignored.
+
+## AI lead summary
+
+The "Summarize" button in a lead's panel calls the Edge Function `lead-summary` (source in `supabase/functions/lead-summary/`).
+It checks the caller is signed in and on the access list (`crm_access_check`), reads the lead, timeline, answers, bookings
+and payments with the caller's token, and asks OpenAI for 4 short lines (Who / So far / Now / Next). The lead's email address
+and phone number are never sent. The result is saved in `lead_summaries`; clicking again returns the saved one (free) until
+something new lands on the timeline. "Write again" forces a fresh one.
+Secrets: `OPENAI_API_KEY` (required) and `OPENAI_MODEL` (optional, default `gpt-6-luna`, the cheapest OpenAI text model in
+Dec 2026; falls back to `gpt-4o-mini` if that model is refused). Each summary costs a fraction of a cent. Uses no n8n runs.
 
 ## How to add a field to leads
 

@@ -97,6 +97,22 @@ export async function fetchPayments(leadId) {
   return check(await db.from('payments').select('id,amount_cents,refunded_cents,currency,product,paid_at,refunded_at,receipt_url').eq('lead_id', leadId).order('paid_at', { ascending: false })).data;
 }
 
+// The saved AI summary for one lead (or null). Written only by the lead-summary Edge Function.
+export async function fetchSummary(leadId) {
+  return check(await db.from('lead_summaries').select('summary,model,based_on_activity_at,created_at').eq('lead_id', leadId).maybeSingle()).data;
+}
+
+// Ask the lead-summary function to (re)write the summary. force: write a new one even if nothing changed.
+export async function summarizeLead(leadId, force = false) {
+  const { data, error } = await db.functions.invoke('lead-summary', { body: { lead_id: leadId, force } });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await error.context.json()).error || msg; } catch { /* keep the generic message */ }
+    throw new Error(msg);
+  }
+  return data;
+}
+
 export async function fetchActivities(leadId) {
   return check(await db.from('activities').select('*').eq('lead_id', leadId).order('occurred_at', { ascending: false }).limit(200)).data;
 }
