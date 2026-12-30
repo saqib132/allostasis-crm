@@ -10,7 +10,7 @@ export const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 export const me = { email: '' };
 
 // Only the columns lists need. The big ones (Calendly answers) load when a lead is opened.
-const LIST_COLUMNS = 'id,email,name,status,seq_id,seq_state,needs_reply,sequence_step,next_send_at,last_sent_at,no_show_at,meeting_start_time,attendance_asked_at,utm_campaign,utm_medium,utm_term,utm_content,utm_source,source,showed_at,won_back_at,stop_reason,outlook_conversation_id,timezone,booked_at,reschedule_count,last_rescheduled_at,updated_at,created_at';
+const LIST_COLUMNS = 'id,email,name,status,seq_id,seq_state,needs_reply,sequence_step,next_send_at,last_sent_at,no_show_at,meeting_start_time,attendance_asked_at,utm_campaign,utm_medium,utm_term,utm_content,utm_source,source,showed_at,won_back_at,stop_reason,outlook_conversation_id,timezone,booked_at,reschedule_count,last_rescheduled_at,paid_cents,updated_at,created_at';
 
 // Search text goes into a filter string, so strip characters that have meaning in that syntax.
 function cleanSearch(text) {
@@ -90,6 +90,11 @@ export async function fetchColumn({ statuses, search, order, limit }) {
 
 export async function fetchLead(id) {
   return check(await db.from('leads').select('*').eq('id', id).maybeSingle()).data;
+}
+
+// Stripe payments for one lead, newest first (written only by the Stripe workflow in n8n).
+export async function fetchPayments(leadId) {
+  return check(await db.from('payments').select('id,amount_cents,refunded_cents,currency,product,paid_at,refunded_at,receipt_url').eq('lead_id', leadId).order('paid_at', { ascending: false })).data;
 }
 
 export async function fetchActivities(leadId) {

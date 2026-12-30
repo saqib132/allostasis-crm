@@ -3,7 +3,7 @@ import { fetchLeads, fetchAllLeads, fetchFilterOptions } from '../api.js';
 import { NONE, blankFilter, isEmpty, fromQuery, describe, without } from '../filters.js';
 import {
   esc, pill, fmtDate, fmtLong, rel, displayName, avatar, nextEmail, dash,
-  emptyState, toast, debounce, icons, STATUS, seqCell, seqOf, seqSent, needsReplyTag, rescheduledTag, stageLabel
+  emptyState, toast, debounce, icons, money, STATUS, seqCell, seqOf, seqSent, needsReplyTag, rescheduledTag, stageLabel
 } from '../ui.js';
 import { openDrawer } from '../drawer.js';
 import { downloadCsv } from '../csv.js';
@@ -17,6 +17,7 @@ const COLS = [
   { key: 'booked', label: 'Booked on', sort: 'booked_at' },
   { key: 'meeting', label: 'Call time', sort: 'meeting_start_time' },
   { key: 'campaign', label: 'Source', sort: 'source', cls: 'hide-sm' },
+  { key: 'paid', label: 'Paid', sort: 'paid_cents', cls: 'hide-sm num' },
   { key: 'updated', label: 'Last change', sort: 'updated_at', cls: 'hide-sm' }
 ];
 
@@ -372,6 +373,7 @@ function cell(c, r) {
       return `<div title="${esc(fmtLong(r.meeting_start_time))}"><div>${esc(fmtDate(r.meeting_start_time, { tz: false }))}</div>${needsResult ? `<div class="accent small">${r.attendance_asked_at ? 'Answer in Slack' : 'Did they show?'}</div>` : `<div class="muted small">${esc(rel(r.meeting_start_time))}</div>`}</div>`;
     }
     case 'campaign': return `<div><span class="tag">${esc(r.source || 'Organic')}</span>${r.utm_campaign ? `<div class="muted small" title="${esc([r.utm_campaign, r.utm_term, r.utm_content].filter(Boolean).join(' / '))}">${esc(r.utm_campaign)}</div>` : ''}</div>`;
+    case 'paid': return r.paid_cents ? `<span class="strong">${esc(money(r.paid_cents, 'usd', { whole: true }))}</span>` : '<span class="dim">-</span>';
     case 'updated': return `<span class="muted" title="${esc(fmtLong(r.updated_at))}">${esc(rel(r.updated_at))}</span>`;
     default: return '';
   }
@@ -445,7 +447,7 @@ const EXPORT_COLUMNS = [
   ['times_rescheduled', r => r.reschedule_count || ''], ['last_rescheduled_at', r => r.last_rescheduled_at],
   ['call_time', r => r.meeting_start_time], ['no_show_at', r => r.no_show_at], ['source', r => r.source],
   ['campaign', r => r.utm_campaign], ['ad_set', r => r.utm_term], ['ad', r => r.utm_content], ['utm_source', r => r.utm_source],
-  ['stop_reason', r => r.stop_reason], ['first_seen', r => r.created_at], ['last_change', r => r.updated_at]
+  ['paid_usd', r => (r.paid_cents ? (r.paid_cents / 100).toFixed(2) : '')], ['stop_reason', r => r.stop_reason], ['first_seen', r => r.created_at], ['last_change', r => r.updated_at]
 ];
 
 async function exportCsv() {

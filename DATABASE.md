@@ -14,6 +14,7 @@ Plain-words guide for whoever changes this next (you, or Claude Code in a later 
 | `calendly_bookings` | Calendly booking | Raw archive with UTMs and the original payloads. |
 | `crm_settings` | (single row) | Global switches, e.g. pause all sending. |
 | `sequence_enrollments` | `lead_id` (deleted with the lead), `seq_id` | One row per time a lead was on a sequence: started, ended, end state and reason, last email. Filled by the `leads_track_enrollment` trigger, read by `crm_sequence_stats` for the Analytics view. Never written by the app. |
+| `payments` | Stripe charge (`stripe_charge_id`, unique) | Every successful Stripe payment, written only by the Stripe workflow in n8n through `crm_record_payment` / `crm_record_refund` (service role). `lead_id` is set when the payer's email matches a lead; payments from people not in the CRM stay unlinked and the `leads_link_payments` trigger attaches them when that email shows up later (history only, stage unchanged). Deleting a lead unlinks its payments. `leads.paid_cents` is the lead's total minus refunds, kept up to date by `private.crm_recalc_paid`. |
 
 Calls set or moved by hand (`crm_move_call`, from the lead panel or Claude): `leads.call_set_by_hand` is true, the lead is unlinked from its old
 Calendly booking, and that booking gets `moved_by_hand_at` / `moved_to`. The next Calendly booking sets the flag back to false.
@@ -59,6 +60,15 @@ All numbers come from one database function, `crm_dashboard(from, to, timezone)`
 Meta ads are grouped from the UTM tags: `utm_campaign` = campaign, `utm_term` = ad set, `utm_content` = ad,
 `utm_source` = placement (fb / ig). "Showed up" also counts leads who reached Session done or Client before
 (`private.lead_showed`). To add a number, add it to that function and one tile in `views/dashboard.js`.
+Revenue = `leads.paid_cents` summed over the leads who came in during the range, so each ad gets the money its leads paid
+(refunds taken off). `unlinked_revenue` is payments in the range from people not in the CRM.
+
+## Payments (Stripe)
+
+The n8n workflow "Stripe failed + successful" posts each payment to Slack and also calls `crm_record_payment`.
+A payment whose email matches a lead logs `payment_received` on the timeline and moves the lead to Client
+(any amount, Saqib 12/31; stops a running sequence, starts none). Refunds (`charge.refunded`) call `crm_record_refund`,
+which logs `payment_refunded` and lowers `paid_cents` but never changes the stage. The same charge sent twice is ignored.
 
 ## How to add a field to leads
 

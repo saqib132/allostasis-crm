@@ -1,12 +1,12 @@
 // The side panel that opens when you click a lead.
-import { fetchLead, fetchActivities, addNote, fetchStepsFor, fetchSettings, fetchOutbox, dismissOutbox, queueEmail } from './api.js';
+import { fetchLead, fetchActivities, fetchPayments, addNote, fetchStepsFor, fetchSettings, fetchOutbox, dismissOutbox, queueEmail } from './api.js';
 import { composeEmail } from './compose.js';
 import { planEmails, planOptions, renderSchedule, stopText } from './schedule.js';
 import { LOG_KINDS, logActivityFor } from './logging.js';
 import { moveCallFor } from './callTime.js';
 import {
   esc, dots, fmtLong, fmtDate, rel, displayName, activityText, isKeyActivity,
-  avatar, toast, icons, nextEmail, STATUS, SEQ_STATE, seqOf, seqTotal, seqSent, needsReplyTag, rescheduledTag, stageLabel, senderIsRunning
+  avatar, toast, icons, money, nextEmail, STATUS, SEQ_STATE, seqOf, seqTotal, seqSent, needsReplyTag, rescheduledTag, stageLabel, senderIsRunning
 } from './ui.js';
 import { changeStage, LEAD_STAGES, seqActionsFor, runSeqAction, sequencesForStage, deleteLeads, SEQ_ACTIONS } from './actions.js';
 
@@ -105,9 +105,9 @@ function kv(rows) {
 async function render(keepScroll) {
   const id = openId;
   const scroll = panel().querySelector('.drawer-body:not([hidden])')?.scrollTop || 0;
-  let lead, acts, outbox = [], stepsBy = {}, settings = null;
+  let lead, acts, outbox = [], payments = [], stepsBy = {}, settings = null;
   try {
-    [lead, acts, outbox] = await Promise.all([fetchLead(id), fetchActivities(id), fetchOutbox(id).catch(() => [])]);
+    [lead, acts, outbox, payments] = await Promise.all([fetchLead(id), fetchActivities(id), fetchOutbox(id).catch(() => []), fetchPayments(id).catch(() => [])]);
     if (lead) {
       // Steps for the sequence that is live, plus every sequence you could continue or start, for the previews.
       const live = lead.seq_id && ['running', 'paused'].includes(lead.seq_state);
@@ -133,7 +133,8 @@ async function render(keepScroll) {
   const opts = planOptions(lead, stepsBy, acts, settings);
   const optCount = (opts.cont ? 1 : 0) + opts.starts.length;
   const actions = seqActionsFor(lead);
-  const formAnswers = (acts.find(a => a.type === 'applied' && Array.isArray(a.meta?.answers))?.meta?.answers || []).filter(x => x?.question);
+  const appliedAct = acts.find(a => a.type === 'applied' && (Array.isArray(a.meta?.answers) || a.meta?.page));
+  const formAnswers = (appliedAct?.meta?.answers || []).filter(x => x?.question);
   const qa = Array.isArray(lead.questions_answers) ? lead.questions_answers.filter(x => x?.question) : [];
   const seqState = SEQ_STATE[lead.seq_state] || SEQ_STATE.none;
   const startable = sequencesForStage(lead.status);
@@ -217,6 +218,17 @@ async function render(keepScroll) {
       ${qa.length ? `<section class="section"><h3>Their Calendly answers</h3>${qa.map(x =>
         `<div class="qa"><div class="q">${esc(x.question)}</div><div class="a">${esc(x.answer) || '<span class="dim">No answer</span>'}</div></div>`).join('')}</section>` : ''}
 
+      ${payments.length ? `<section class="section">
+        <h3>Payments</h3>
+        <div class="paid-total"><span class="paid-amount">${esc(money(lead.paid_cents, payments[0].currency))}</span> <span class="muted small">paid in total${payments.some(p => p.refunded_cents) ? ', after refunds' : ''}</span></div>
+        <ul class="pay-list">${payments.map(p => `
+          <li>
+            <span class="pay-amt">${esc(money(p.amount_cents, p.currency))}</span>
+            <span class="muted small">${esc(fmtDate(p.paid_at))}${p.product ? ` · ${esc(p.product)}` : ''}${p.refunded_cents ? ` · <span class="pay-refund">${esc(money(p.refunded_cents, p.currency))} refunded</span>` : ''}</span>
+            ${p.receipt_url && /^https:\/\/pay\.stripe\.com\//.test(p.receipt_url) ? `<a class="small" href="${esc(p.receipt_url)}" target="_blank" rel="noopener noreferrer">Receipt</a>` : ''}
+          </li>`).join('')}</ul>
+      </section>` : ''}
+
       <section class="section">
         <h3>Where they came from</h3>
         ${kv([
@@ -224,7 +236,8 @@ async function render(keepScroll) {
           ['Campaign', lead.utm_campaign],
           ['Ad set', lead.utm_term],
           ['Ad', lead.utm_content],
-          ['Medium', lead.utm_medium]
+          ['Medium', lead.utm_medium],
+          ['Form page', appliedAct?.meta?.page]
         ])}
       </section>
 

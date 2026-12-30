@@ -47,7 +47,9 @@ const ACTIVITY_LABEL = {
   seq_paused: 'Emails paused',
   seq_resumed: 'Emails resumed',
   seq_stopped: 'Emails stopped for good',
-  marked_handled: 'Marked as handled'
+  marked_handled: 'Marked as handled',
+  payment_received: 'Paid',
+  payment_refunded: 'Refunded'
 };
 
 // Timeline wording for things logged by hand.
@@ -74,7 +76,18 @@ export function loggedText(a) {
 
 export const LOGGED_TYPES = ['meeting_logged', 'call_logged', 'email_logged', 'message_logged'];
 
-const SOURCE_LABEL = { slack: 'in Slack', calendly: 'from Calendly', auto: 'automatically' };
+const SOURCE_LABEL = { slack: 'in Slack', calendly: 'from Calendly', auto: 'automatically', stripe: 'after a Stripe payment' };
+
+// Money from Stripe is stored in cents. $200.00, or $199.50; whole dollars drop the cents when asked.
+export function money(cents, currency = 'usd', { whole = false } = {}) {
+  const n = (Number(cents) || 0) / 100;
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: String(currency || 'usd').toUpperCase(),
+      minimumFractionDigits: whole && Number.isInteger(n) ? 0 : 2, maximumFractionDigits: whole && Number.isInteger(n) ? 0 : 2 }).format(n);
+  } catch {
+    return `$${n.toFixed(2)}`;
+  }
+}
 
 export function activityText(a) {
   const logged = loggedText(a);
@@ -133,6 +146,17 @@ export function activityText(a) {
     if (m.stopped) t += `. Stopped "${m.stopped}"`;
     return t;
   }
+  if (a.type === 'payment_received') {
+    const m = a.meta || {};
+    let t = `Paid ${money(m.amount_cents, m.currency)}${m.product ? ` for ${m.product}` : ''} on Stripe`;
+    if (m.linked_later) t += ' (before they were in the CRM)';
+    if (m.refunded_cents) t += `. ${money(m.refunded_cents, m.currency)} of it refunded later`;
+    return t;
+  }
+  if (a.type === 'payment_refunded') {
+    const m = a.meta || {};
+    return m.full ? `Refunded ${money(m.amount_cents, m.currency)} (full refund)` : `Refunded ${money(m.amount_cents, m.currency)} of a ${money(m.paid_cents, m.currency)} payment`;
+  }
   if (a.type === 'applied') return a.meta?.was_already ? 'Filled in the coaching-call form again (stage not changed)' : 'Filled in the coaching-call form';
   if (a.type === 'booked' && a.meta?.start_time && !a.meta?.from) return `Booked a consultation for ${fmtDate(a.meta.start_time)}`;
   if (a.type === 'manual_stage') return `Stage changed: ${a.meta?.from || '?'} to ${a.meta?.to || '?'}`;
@@ -146,7 +170,7 @@ export function activityText(a) {
 }
 
 export function isKeyActivity(type) {
-  return ['applied', 'email_sent_crm', 'email_sent_outlook', 'reply_received', 'email_received', 'rebooked', 'rescheduled', 'no_show', 'email_sent', 'note', 'stage_changed', ...LOGGED_TYPES].includes(type);
+  return ['applied', 'payment_received', 'payment_refunded', 'email_sent_crm', 'email_sent_outlook', 'reply_received', 'email_received', 'rebooked', 'rescheduled', 'no_show', 'email_sent', 'note', 'stage_changed', ...LOGGED_TYPES].includes(type);
 }
 
 // Is email sending working? Supabase checks every 5 minutes (scheduler_last_run_at) and only wakes

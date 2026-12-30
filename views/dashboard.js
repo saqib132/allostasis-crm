@@ -3,7 +3,7 @@
 // Leads are dated by when they booked. Ad set and ad come from the UTM tags on the Meta ads:
 // utm_campaign = campaign, utm_term = ad set, utm_content = ad, utm_source = placement (fb / ig).
 import { fetchDashboard } from '../api.js';
-import { esc, toast, icons, emptyState, STATUS, stageLabel } from '../ui.js';
+import { esc, toast, icons, emptyState, money, STATUS, stageLabel } from '../ui.js';
 import { LEAD_STAGES } from '../stages.js';
 import { downloadCsv } from '../csv.js';
 import { leadsLink, blankFilter, NONE } from '../filters.js';
@@ -144,6 +144,14 @@ function onClick(e) {
 
 // ---------- render ----------
 
+// Stripe payments minus refunds, counted against the leads who came in during the range.
+const usd = cents => money(cents || 0, 'usd', { whole: true });
+function revenueNote(k, d) {
+  const parts = [k.paying ? `${num(k.paying)} paying ${k.paying === 1 ? 'person' : 'people'}` : 'No payments yet'];
+  if (d.unlinked_revenue) parts.push(`+ ${usd(d.unlinked_revenue)} from people not in the CRM`);
+  return parts.join(' · ');
+}
+
 function render() {
   const d = st.data;
   const k = d.kpis || {};
@@ -163,7 +171,7 @@ function render() {
     </div>`;
 
   $('#dash').innerHTML = `
-    <section class="stats stats-7" aria-label="Totals">
+    <section class="stats stats-8" aria-label="Totals">
       ${tile('Leads', num(k.leads), prev ? delta(k.leads, prev.leads) : `${num(k.bookings)} booked a call · ${num(k.applied)} filled in the form`, {})}
       ${tile('Form submissions', num(k.applied), k.applied ? `${num(k.applied_booked)} booked a call · ${num(k.applied_waiting)} waiting for review` : 'Coaching-call form on trueself.health', { applied: true }, { subLink: k.applied_waiting ? { statuses: ['applied'] } : null })}
       ${tile('Bookings', num(k.bookings), 'Booked a call on Calendly', { hasBooking: true })}
@@ -171,6 +179,7 @@ function render() {
       ${tile('Showed up', num(k.showed), `${showRate(k)} show rate`, { showed: true })}
       ${tile('No-shows', num(k.no_shows), k.no_shows ? `${num(k.recovered)} won back (rebooked or replied)` : 'Nobody missed a call', { missed: true }, { subLink: k.recovered ? { wonBack: true } : null })}
       ${tile('Clients', num(k.clients), k.showed ? `${pct(k.clients, k.showed)} of people who showed up` : 'Turned into a client', { statuses: ['client'] }, { accent: true })}
+      ${tile('Revenue', usd(k.revenue), revenueNote(k, d), { statuses: ['client'] }, { accent: true })}
     </section>
 
     <section class="dash-card">
@@ -189,7 +198,7 @@ function render() {
         </header>
         ${meterList((d.sources || []).map(s => ({
           name: s.source, n: s.n, href: link({ sources: [s.source] }),
-          note: `${s.applied ? `${num(s.applied)} form · ` : ''}${num(s.showed)} showed up · ${num(s.clients)} client${s.clients === 1 ? '' : 's'}`
+          note: `${s.applied ? `${num(s.applied)} form · ` : ''}${num(s.showed)} showed up · ${num(s.clients)} client${s.clients === 1 ? '' : 's'}${s.revenue ? ` · ${usd(s.revenue)}` : ''}`
         })), k.leads)}
       </section>
       <section class="dash-card">
@@ -209,7 +218,7 @@ function render() {
         <p class="muted small">Click a name to open its ad sets or ads. Click any number to see those leads. FB / IG is where the ad was shown (Facebook or Instagram).</p>
       </header>
       <div id="camp-tree"></div>
-      <p class="muted small dash-foot">Names come from the tags on each Meta ad: utm_campaign, utm_term (ad set) and utm_content (ad). Spend and cost per lead need a Meta Ads connection, not added yet.</p>
+      <p class="muted small dash-foot">Names come from the tags on each Meta ad: utm_campaign, utm_term (ad set) and utm_content (ad). Revenue is what each lead has paid on Stripe (minus refunds), credited to the ad that brought them in. Spend and cost per lead need a Meta Ads connection, not added yet.</p>
     </section>`;
   renderAds();
   wireTrend();
@@ -338,6 +347,7 @@ function renderAds() {
       <td class="num">${numLink(r.showed, { ...where, showed: true })}</td>
       <td class="num">${numLink(r.no_shows, { ...where, missed: true })}</td>
       <td class="num">${numLink(r.clients, { ...where, statuses: ['client'] })}</td>
+      <td class="num strong">${r.revenue ? esc(usd(r.revenue)) : '<span class="dim">-</span>'}</td>
       <td class="num">${showRate(r)}</td>
       <td class="num muted">${numLink(r.fb, { ...where, sources: ['Facebook'] }, 'Shown on Facebook')} / ${numLink(r.ig, { ...where, sources: ['Instagram'] }, 'Shown on Instagram')}</td>
     </tr>`;
@@ -364,11 +374,12 @@ function renderAds() {
           <th class="num"><span class="th" title="Made the call (now or before)">Showed up</span></th>
           <th class="num"><span class="th" title="Missed a call at least once">No-shows</span></th>
           <th class="num"><span class="th">Clients</span></th>
+          <th class="num"><span class="th" title="Paid on Stripe, minus refunds">Revenue</span></th>
           <th class="num"><span class="th" title="Showed up ÷ calls with a known outcome">Show rate</span></th>
           <th class="num"><span class="th" title="Shown on Facebook / Instagram">FB / IG</span></th>
         </tr></thead>
         <tbody>${body}</tbody>
-        ${none ? `<tfoot><tr><td class="muted">No campaign tag (organic, direct, or untagged links)</td><td class="num">${numLink(none, { campaign: NONE })}</td><td colspan="7"></td></tr></tfoot>` : ''}
+        ${none ? `<tfoot><tr><td class="muted">No campaign tag (organic, direct, or untagged links)</td><td class="num">${numLink(none, { campaign: NONE })}</td><td colspan="5"></td><td class="num strong">${st.data.no_campaign_revenue ? esc(usd(st.data.no_campaign_revenue)) : ''}</td><td colspan="2"></td></tr></tfoot>` : ''}
       </table>
     </div>`;
   el.querySelectorAll('[data-toggle]').forEach(r => r.addEventListener('keydown', e => {
@@ -393,7 +404,7 @@ function exportCsv() {
   downloadCsv(`meta-ads-${label}`, [
     ['Level', r => r.level], ['Campaign', r => r.campaign], ['Ad set', r => r.adset], ['Ad', r => r.ad],
     ['Leads', r => r.n], ['Form submissions', r => r.applied || 0], ['Upcoming', r => r.upcoming], ['Showed up', r => r.showed], ['No-shows', r => r.no_shows],
-    ['Clients', r => r.clients], ['Show rate', r => showRate(r)], ['Facebook', r => r.fb], ['Instagram', r => r.ig]
+    ['Clients', r => r.clients], ['Revenue (USD)', r => ((r.revenue || 0) / 100).toFixed(2)], ['Show rate', r => showRate(r)], ['Facebook', r => r.fb], ['Instagram', r => r.ig]
   ], rows);
   toast(`Exported ${rows.length} rows`);
 }

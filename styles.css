@@ -126,7 +126,8 @@ input[type="password"] { width: 100%; padding: 10px 12px; background: var(--bg-2
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .stats.stats-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .stats.stats-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.stats-7 .stat { padding: 12px 14px; }
+.stats.stats-8 { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.stats-7 .stat, .stats-8 .stat { padding: 12px 14px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
 .stat-label { font-size: 12px; color: var(--muted); }
 .stat-value { font-family: var(--heading); font-weight: 700; font-size: 26px; line-height: 1.2; color: var(--white); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -329,7 +330,7 @@ table.grid { width: 100%; min-width: 900px; border-collapse: separate; border-sp
 
 /* ---------- smaller screens ---------- */
 @media (max-width: 1180px) {
-  .stats, .stats.stats-6, .stats.stats-7 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stats, .stats.stats-6, .stats.stats-7, .stats.stats-8 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
@@ -346,7 +347,7 @@ table.grid { width: 100%; min-width: 900px; border-collapse: separate; border-sp
   .col { max-height: 70vh; }
 }
 @media (max-width: 760px) {
-  .stats, .stats.stats-6, .stats.stats-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats, .stats.stats-6, .stats.stats-7, .stats.stats-8 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat:last-child { grid-column: span 2; }
   .stats-6 .stat:last-child { grid-column: auto; }
   .nav a span { display: none; }
@@ -787,3 +788,11 @@ a.trend-col { cursor: pointer; text-decoration: none; }
 .ob-error { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .ob-actions { display: flex; gap: 8px; margin-top: 8px; }
 .t-reply { margin-left: 6px; }
+
+/* Payments (lead panel) */
+.paid-total { margin: 4px 0 10px; }
+.paid-amount { font-size: 22px; font-weight: 600; color: var(--accent); }
+.pay-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pay-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.pay-amt { font-weight: 600; min-width: 72px; }
+.pay-refund { color: #ff7a7a; }
