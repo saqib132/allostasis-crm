@@ -248,7 +248,13 @@ window.CRM = {
         then: ['Nothing is sent to anyone. Nobody loses their place.', 'Bookings, replies and cancels are still tracked.', 'On resume, anything that came due goes out at the next check, inside each lead’s hours.'] },
       { id: 'E9', t: 'Editing a sequence while people are in it',
         when: 'Justin changes the emails on the Sequences page.',
-        then: ['Changing a delay moves the planned send times of everyone mid-sequence.', 'Switching one email off skips it. Wording changes apply to emails not yet sent.', 'Switching the whole sequence off holds everyone on it: nothing sends until it is switched back on.', 'Deleting a sequence stops everyone on it (reason: sequence deleted).'] }
+        then: ['Changing a delay moves the planned send times of everyone mid-sequence.', 'Switching one email off skips it. Wording changes apply to emails not yet sent.', 'Switching the whole sequence off holds everyone on it: nothing sends until it is switched back on.', 'Deleting a sequence stops everyone on it (reason: sequence deleted).'] },
+      { id: 'E10', t: 'Call reminders (before the call)',
+        when: 'The Upcoming stage has a sequence with timing "before the call", switched on and set to start automatically.',
+        then: ['It starts when a call is booked in Calendly, set by hand (Change call time), or a no-show rebooks.', 'Each reminder goes a set time before the call (for example 7 days, 3 days, 1 day). Reminders whose time had already passed when they booked are skipped, and do not count in "N of M sent".', 'Times stay between 8am and 8pm in the lead’s time zone: a time outside that moves to 8am that morning (if still 30+ minutes before the call) or 7:30pm the evening before, whichever is closer.', 'Extra placeholders: {{call_time}} (in the lead’s time zone, e.g. Thursday, January 7 at 10:00 AM CST), {{join_link}} (their Zoom link, or "the link in your calendar invite" for calls set by hand) and {{reschedule_link}} (their Calendly reschedule link).', 'The "already rebooked" check (E3) does not apply: they are supposed to have a booking.'] },
+      { id: 'E11', t: 'Call reminders: reply, reschedule, cancel',
+        when: 'A lead getting call reminders replies, reschedules, cancels or leaves Upcoming.',
+        then: ['A reply does NOT stop them. It is logged, marked "Needs your reply" and posted to Slack with a "Stop reminders" button; the rest still go.', 'A reschedule (Calendly or by hand) restarts them for the new time, skipping any whose time has passed. Reminders stopped by hand stay stopped.', 'They stop when the lead moves to any other stage (showed up, no-show, canceled, client), when an email bounces, when Justin cancels the call in Calendly, or when stopped by hand.'] }
     ]},
 
     { id: 'replies', name: 'Replies and incoming email', by: 'CRM 4, Outlook checked every 5 minutes', cases: [

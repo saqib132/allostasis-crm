@@ -8,7 +8,7 @@
 //  - nothing sends if the sequence is switched off, or "Pause all emails" is on
 import { senderIsRunning, senderOffText, esc, fmtLong, rel, STATUS, seqOf, seqSent, seqHasMore, validTz, intoWindow, displayName, stageLabel } from './ui.js';
 import { SEQ_ACTIONS, sequencesForStage, seqActionsFor } from './actions.js';
-import { firstName, bookingLinkFor, fillTemplate, threadSubjectAfter } from './templates.js';
+import { firstName, bookingLinkFor, fillTemplate, threadSubjectAfter, upcomingReminders, callTimeText, beforeText } from './templates.js';
 
 function theirClock(date, tz) {
   return date.toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
@@ -51,8 +51,20 @@ export function planEmails(lead, steps, acts, settings) {
     return out;
   }
 
-  const upcoming = (steps || []).filter(s => s.active && s.step > (lead.sequence_step || 0)).sort((a, b) => a.step - b.step);
-  if (!upcoming.length) { out.note = 'Nothing is scheduled. There are no emails left in this sequence.'; return out; }
+  const reminders = seq?.timing === 'before_call';
+  const tz = validTz(lead.timezone);
+  const now = new Date();
+  const callAt = lead.meeting_start_time ? new Date(lead.meeting_start_time) : null;
+  // Reminders: each one's time comes from the call time; ones whose time has passed are skipped.
+  const timed = reminders ? new Map(upcomingReminders(callAt, tz, steps, lead.sequence_step || 0, now).map(r => [r.step, r.at])) : null;
+  const upcoming = (steps || []).filter(s => s.active && s.step > (lead.sequence_step || 0) && (!timed || timed.has(s.step))).sort((a, b) => a.step - b.step);
+  if (!upcoming.length) {
+    out.note = reminders && (!callAt || callAt <= now)
+      ? 'Nothing is scheduled. There is no upcoming call time for the reminders to count back from.'
+      : reminders ? 'Nothing is scheduled. The times for the reminders left have already passed.'
+      : 'Nothing is scheduled. There are no emails left in this sequence.';
+    return out;
+  }
   if (seq && !seq.active) {
     out.note = `Nothing goes out: "${seq.name}" is switched off on the Sequences page. Switch it back on and these emails go out as shown.`;
     out.tone = 'warn';
@@ -62,14 +74,19 @@ export function planEmails(lead, steps, acts, settings) {
   } else if (!out.senderOn) {
     out.note = 'Scheduled, but not going out yet: the email sender is off (see above). Times below are what happens once it is on.';
     out.tone = 'warn';
+  } else if (reminders) {
+    out.note = 'These go out on their own before the call. A reply does not stop them. A cancel, a reschedule (they restart for the new time) or moving the lead to another stage does.';
+    out.tone = 'accent';
   } else {
     out.note = 'These go out on their own. They stop the moment they book a call, reply, or you move them to another stage.';
     out.tone = 'accent';
   }
 
-  const tz = validTz(lead.timezone);
   const link = bookingLinkFor(lead, seq);
-  const now = new Date();
+  const fills = {
+    first_name: firstName(lead), booking_link: link,
+    ...(reminders ? { call_time: callTimeText(callAt, tz), join_link: '[their Zoom link]', reschedule_link: '[their Calendly reschedule link]' } : {})
+  };
   // The thread that is open right now (null = the next email starts a new one).
   let thread = lead.outlook_conversation_id
     ? (threadSubjectAfter(lead.sequence_step || 0, steps) || String(sentActs[sentActs.length - 1]?.subject || '').replace(/^\s*(re:\s*)+/i, '') || 'their earlier email')
@@ -77,7 +94,8 @@ export function planEmails(lead, steps, acts, settings) {
   let t = lead.next_send_at ? new Date(lead.next_send_at) : now;
 
   upcoming.forEach((s, i) => {
-    if (i > 0) t = new Date(t.getTime() + (Number(s.delay_days) || 0) * 86400000);
+    if (timed) t = timed.get(s.step);
+    else if (i > 0) t = new Date(t.getTime() + (Number(s.delay_days) || 0) * 86400000);
     const dueNow = t <= now;
     const win = intoWindow(dueNow ? now : t, tz);
     t = win.at;
@@ -90,11 +108,11 @@ export function planEmails(lead, steps, acts, settings) {
       at: win.at,
       dueNow: dueNow && !win.moved,
       waitsForMorning: win.moved,
-      gap: i === 0 ? null : daysText(s.delay_days),
+      gap: timed ? `${beforeText(s.before_hours)} the call` : i === 0 ? null : daysText(s.delay_days),
       theirTime: theirClock(win.at, tz),
-      subject: fillTemplate(subject, { first_name: firstName(lead) }),
+      subject: fillTemplate(subject, fills),
       startsThread,
-      body: fillTemplate(s.body, { first_name: firstName(lead), booking_link: link })
+      body: fillTemplate(s.body, fills)
     });
   });
   return out;
@@ -123,8 +141,13 @@ export function planOptions(lead, stepsBy, acts, settings) {
   for (const seq of sequencesForStage(lead.status)) {
     const steps = (stepsBy[seq.id] || []).filter(s => s.active).sort((a, b) => a.step - b.step);
     if (!steps.length) continue;
-    const first = new Date(now.getTime() + (Number(steps[0].delay_days) || 0) * 86400000);
-    const hyp = { ...lead, seq_id: seq.id, seq_state: 'running', sequence_step: 0, next_send_at: first.toISOString(), outlook_conversation_id: null };
+    let first = new Date(now.getTime() + (Number(steps[0].delay_days) || 0) * 86400000);
+    if (seq.timing === 'before_call') {
+      const r = upcomingReminders(lead.meeting_start_time ? new Date(lead.meeting_start_time) : null, validTz(lead.timezone), steps, 0, now);
+      if (!r.length) continue;
+      first = r[0].at;
+    }
+    const hyp = { ...lead, seq_id: seq.id, seq_state: 'running', sequence_step: 0, seq_skipped: 0, next_send_at: first.toISOString(), outlook_conversation_id: null };
     const p = planEmails(hyp, steps, [], settings);
     const hadBefore = (acts || []).filter(a => a.type === 'email_sent' && a.meta?.seq_id === seq.id).length;
     out.starts.push({ seq, items: p.items, hadBefore, isCurrent: seq.id === lead.seq_id });

@@ -31,6 +31,7 @@ and may be in an automatic follow-up email sequence.
 - Changing a stage can start automatic emails; say so before doing it.
 - If a call was moved or booked outside Calendly (Justin changed it in his calendar, agreed a time by text or phone), use change_call_time so the CRM has the right time. It logs a "Rescheduled" entry, moves the lead to Upcoming if needed (stops their follow-up emails, sends nothing) and Slack asks "did they show up?" after the new time. Times are in Justin's time (US Central) unless the user says otherwise. Say the new time back in Central time.
 - Follow-up sequences can be read and edited (get_sequence, create_sequence, update_sequence, save_sequence_email). Switching a sequence on, or making it start automatically, sends real emails: confirm first. Deleting needs confirmed=true after the user agrees.
+- The Upcoming stage can have call reminders (a sequence with timing "before the call"): each email goes a set number of hours before the lead's call. A reply does not stop them; a reschedule restarts them for the new time.
 - Meta (Facebook/Instagram) ads, read only: ads_overview for every campaign > ad set > ad with spend, clicks, results and the CRM leads, show-ups, clients and revenue they brought; get_ad for everything about one ad (picture, copy, landing page, optimization event, audience, daily numbers, placements, ages); ads_by_day for trends; ads_breakdown for placement or age/gender splits. Ad data syncs from Meta once a day; say when it was last synced if it matters.
 Every lead has a "link" that opens it in the CRM website; share it when useful.`;
 
@@ -928,7 +929,7 @@ function buildServer(db: any, me: string) {
   async function findSequence(ref: string) {
     const r = String(ref || '').trim();
     if (!r) throw new Error('Say which sequence: its name or id (see list_stages_and_sequences).');
-    let q = db.from('sequences').select('id,name,stage,active,auto_start,booking_url');
+    let q = db.from('sequences').select('id,name,stage,timing,active,auto_start,booking_url');
     q = UUID.test(r) ? q.eq('id', r) : q.ilike('name', `%${clean(r)}%`);
     const { data, error } = await q.limit(8);
     if (error) throw new Error(error.message);
@@ -937,14 +938,14 @@ function buildServer(db: any, me: string) {
     if (data.length > 1 && exact.length !== 1) {
       throw new Error(`More than one sequence matches "${r}": ${data.map((s: Json) => `${s.name} (id ${s.id})`).join('; ')}. Pass the id.`);
     }
-    return (exact[0] || data[0]) as { id: string; name: string; stage: string; active: boolean; auto_start: boolean; booking_url: string | null };
+    return (exact[0] || data[0]) as { id: string; name: string; stage: string; timing: string; active: boolean; auto_start: boolean; booking_url: string | null };
   }
 
   async function stepsOf(seqId: string) {
-    const { data, error } = await db.from('sequence_steps').select('step,delay_days,subject,body,active,new_thread')
+    const { data, error } = await db.from('sequence_steps').select('step,delay_days,before_hours,subject,body,active,new_thread')
       .eq('seq_id', seqId).order('step');
     if (error) throw new Error(error.message);
-    return data as { step: number; delay_days: number; subject: string; body: string; active: boolean; new_thread: boolean }[];
+    return data as { step: number; delay_days: number; before_hours: number | null; subject: string; body: string; active: boolean; new_thread: boolean }[];
   }
 
   async function leadsOn(seqId: string) {
@@ -956,26 +957,34 @@ function buildServer(db: any, me: string) {
 
   async function describeSequence(seqId: string) {
     const { stages } = await lookups();
-    const { data: s, error } = await db.from('sequences').select('id,name,stage,active,auto_start,booking_url').eq('id', seqId).single();
+    const { data: s, error } = await db.from('sequences').select('id,name,stage,timing,active,auto_start,booking_url').eq('id', seqId).single();
     if (error) throw new Error(error.message);
     const steps = await stepsOf(seqId);
     const firstOn = steps.find(x => x.active)?.step;
+    const remind = s.timing === 'before_call';
     let day = 0;
     return {
       id: s.id, name: s.name, stage: stages.get(s.stage) || s.stage,
+      timing: remind
+        ? 'before the call: each email goes a set number of hours before the lead\'s call. Reminders whose time already passed when they booked are skipped; a reply does not stop them; a reschedule restarts them for the new time.'
+        : 'after the stage: email 1 goes N days after the lead enters the stage, then each one N days after the one before. A reply stops it.',
       switched_on: s.active, starts_automatically: s.auto_start,
-      booking_link: s.booking_url || 'the same Calendly page the lead booked before',
+      booking_link: remind ? undefined : (s.booking_url || 'the same Calendly page the lead booked before'),
       leads_getting_it_now: await leadsOn(seqId),
       emails: steps.map((x, i) => {
         if (x.active) day += Number(x.delay_days);
         return {
           email_number: i + 1, switched_on: x.active,
-          send_after_days: Number(x.delay_days), roughly_day: x.active ? day : undefined,
+          ...(remind
+            ? { hours_before_call: Number(x.before_hours) }
+            : { send_after_days: Number(x.delay_days), roughly_day: x.active ? day : undefined }),
           sent_as: x.step === firstOn || x.new_thread ? 'new email' : 'reply in the same thread',
           subject: x.subject, body: x.body,
         };
       }),
-      placeholders: '{{first_name}} and {{booking_link}} are filled in for each lead when the email is sent.',
+      placeholders: remind
+        ? '{{first_name}}, {{call_time}} (e.g. "Thursday, January 7 at 10:00 AM CST", in the lead\'s time zone), {{join_link}} (their Zoom link) and {{reschedule_link}} (their Calendly reschedule link) are filled in for each lead when the email is sent.'
+        : '{{first_name}} and {{booking_link}} are filled in for each lead when the email is sent.',
     };
   }
 
@@ -990,28 +999,35 @@ function buildServer(db: any, me: string) {
 
   server.registerTool('create_sequence', {
     title: 'Create a follow-up sequence',
-    description: 'Create a new follow-up email sequence for a stage, optionally with its emails. It is created switched OFF so nothing sends until the user turns it on with update_sequence. Emails can use {{first_name}} and {{booking_link}}.',
+    description: 'Create a new follow-up email sequence for a stage, optionally with its emails. It is created switched OFF so nothing sends until the user turns it on with update_sequence. Emails can use {{first_name}} and {{booking_link}}. For call reminders in the Upcoming stage use timing "before_call": each email then needs hours_before_call (in order, each closer to the call), and can use {{call_time}}, {{join_link}} and {{reschedule_link}}.',
     inputSchema: z.object({
       name: z.string().min(1).max(80),
-      stage: z.string().describe('Stage name, e.g. "No-show". Only stages that allow emails work.'),
+      stage: z.string().describe('Stage name, e.g. "No-show". Only stages that allow emails work. before_call sequences must be Upcoming.'),
+      timing: z.enum(['after_stage', 'before_call']).default('after_stage').describe('after_stage = days after entering the stage (default). before_call = hours before the lead\'s call (Upcoming only). Cannot be changed later.'),
       booking_url: z.string().optional().describe('A https://calendly.com/... link for {{booking_link}}. Empty = the Calendly page the lead booked before'),
       emails: z.array(z.object({
         subject: z.string().min(1).max(300),
         body: z.string().min(1).max(20000),
-        send_after_days: z.number().min(0).max(90),
+        send_after_days: z.number().min(0).max(90).optional().describe('after_stage sequences: days after the previous email'),
+        hours_before_call: z.number().min(0.5).max(1440).optional().describe('before_call sequences: e.g. 168 = 7 days, 24 = 1 day, 2 = 2 hours'),
         new_email: z.boolean().default(false).describe('Send as a new email instead of a reply in the same thread (the first email is always new)'),
       })).max(30).optional(),
     }),
     annotations: editHint,
-  }, run(async ({ name, stage, booking_url, emails }) => {
+  }, run(async ({ name, stage, timing, booking_url, emails }) => {
+    const remind = timing === 'before_call';
+    if (emails?.some((e: Json) => remind ? e.hours_before_call === undefined : e.send_after_days === undefined)) {
+      throw new Error(remind ? 'Each reminder needs hours_before_call.' : 'Each email needs send_after_days.');
+    }
     const { data, error } = await db.from('sequences').insert({
-      name: name.trim(), stage: await stageKey(stage), active: false, auto_start: false, booking_url: booking_url || null,
+      name: name.trim(), stage: await stageKey(stage), timing: timing || 'after_stage', active: false, auto_start: false, booking_url: booking_url || null,
     }).select('id').single();
     if (error) throw new Error(error.message);
     if (emails?.length) {
       const rows = emails.map((e: Json, i: number) => ({
         seq_id: data.id, step: i + 1, subject: e.subject, body: e.body,
-        delay_days: e.send_after_days, new_thread: !!e.new_email, active: true,
+        delay_days: remind ? 0 : e.send_after_days, before_hours: remind ? e.hours_before_call : null,
+        new_thread: !!e.new_email, active: true,
       }));
       const ins = await db.from('sequence_steps').insert(rows);
       if (ins.error) throw new Error(`The sequence was created but its emails were not saved: ${ins.error.message}`);
@@ -1051,13 +1067,14 @@ function buildServer(db: any, me: string) {
 
   server.registerTool('save_sequence_email', {
     title: 'Add or edit an email in a sequence',
-    description: 'Edit one email of a sequence (pass email_number, 1 = first email) or add a new one at the end (leave email_number out). Only the fields you pass change. Changing the delay moves the send date for leads already waiting on that email. Emails can use {{first_name}} and {{booking_link}}. New emails are added switched OFF unless switched_on is true.',
+    description: 'Edit one email of a sequence (pass email_number, 1 = first email) or add a new one at the end (leave email_number out). Only the fields you pass change. Changing the delay (or hours_before_call for reminders) moves the send date for leads already waiting on that email. Emails can use {{first_name}} and {{booking_link}}; reminder (before_call) emails can also use {{call_time}}, {{join_link}} and {{reschedule_link}}. New emails are added switched OFF unless switched_on is true.',
     inputSchema: z.object({
       sequence: z.string().describe('Sequence name or id'),
       email_number: z.number().int().min(1).max(30).optional().describe('Which email to edit, as numbered in get_sequence. Leave out to add a new email'),
       subject: z.string().min(1).max(300).optional(),
       body: z.string().min(1).max(20000).optional(),
-      send_after_days: z.number().min(0).max(90).optional().describe('Days after the previous email (for email 1: after the lead enters the stage)'),
+      send_after_days: z.number().min(0).max(90).optional().describe('Days after the previous email (for email 1: after the lead enters the stage). Not for reminder sequences'),
+      hours_before_call: z.number().min(0.5).max(1440).optional().describe('Reminder sequences only: hours before the call (168 = 7 days). Each reminder must be closer to the call than the one before'),
       switched_on: z.boolean().optional(),
       new_email: z.boolean().optional().describe('true = send as a new email with its own subject; false = reply in the same thread'),
     }),
@@ -1068,7 +1085,11 @@ function buildServer(db: any, me: string) {
     const patch: Json = {};
     if (a.subject !== undefined) patch.subject = a.subject.trim();
     if (a.body !== undefined) patch.body = a.body;
+    const remind = s.timing === 'before_call';
+    if (remind && a.send_after_days !== undefined) throw new Error('This is a reminder sequence: use hours_before_call instead of send_after_days.');
+    if (!remind && a.hours_before_call !== undefined) throw new Error('hours_before_call is only for reminder (before the call) sequences.');
     if (a.send_after_days !== undefined) patch.delay_days = a.send_after_days;
+    if (a.hours_before_call !== undefined) patch.before_hours = a.hours_before_call;
     if (a.switched_on !== undefined) patch.active = a.switched_on;
     if (a.new_email !== undefined) patch.new_thread = a.new_email;
     const target = a.email_number ? steps[a.email_number - 1] : null;
@@ -1081,15 +1102,17 @@ function buildServer(db: any, me: string) {
       if (error) throw new Error(error.message);
     } else {
       if (!a.subject || !a.body) throw new Error('A new email needs a subject and a body.');
+      if (remind && a.hours_before_call === undefined) throw new Error('A new reminder needs hours_before_call.');
       const next = Math.max(0, ...steps.map(x => x.step)) + 1;
       if (next > 30) throw new Error('A sequence can have up to 30 emails.');
       const { error } = await db.from('sequence_steps').insert({
         seq_id: s.id, step: next, subject: a.subject.trim(), body: a.body,
-        delay_days: a.send_after_days ?? 2, active: a.switched_on ?? false, new_thread: a.new_email ?? false,
+        delay_days: remind ? 0 : (a.send_after_days ?? 2), before_hours: remind ? a.hours_before_call : null,
+        active: a.switched_on ?? false, new_thread: a.new_email ?? false,
       });
       if (error) throw new Error(error.message);
     }
-    const warn = merged.active !== false && merged.body && !String(merged.body).includes('{{booking_link}}')
+    const warn = !remind && merged.active !== false && merged.body && !String(merged.body).includes('{{booking_link}}')
       ? 'Note: this email has no {{booking_link}}. Fine for a "just reply" email.' : undefined;
     return { saved: true, warning: warn, sequence: await describeSequence(s.id) };
   }));

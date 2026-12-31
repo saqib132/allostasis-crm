@@ -21,8 +21,10 @@ export function seqOf(lead) {
   return lead?.seq_id ? seqStore.byId.get(lead.seq_id) || null : null;
 }
 
+// Reminders skipped because their time had passed (lead.seq_skipped) don't count as sent or as part of the total.
 export function seqTotal(lead) {
-  return seqOf(lead)?.total || TOTAL_STEPS;
+  const total = seqOf(lead)?.total || TOTAL_STEPS;
+  return Math.max(total - (lead?.seq_skipped || 0), 0);
 }
 
 const ACTIVITY_LABEL = {
@@ -106,7 +108,12 @@ export function activityText(a) {
     if (a.meta?.cleared_call) t += '. Old call time cleared';
     return t;
   }
-  if (a.type === 'seq_started') return `Started "${a.meta?.seq_name || 'sequence'}"`;
+  if (a.type === 'seq_started') {
+    const name = a.meta?.seq_name || 'sequence';
+    const skip = a.meta?.skipped ? ` (${a.meta.skipped} skipped, their time had passed)` : '';
+    return (a.meta?.restarted ? `Restarted "${name}" for the new call time` : `Started "${name}"`) + skip;
+  }
+  if (a.type === 'reply_received' && a.meta?.reminders_continue) return 'Replied (call reminders keep going)';
   if (a.type === 'seq_continued') return `Continued "${a.meta?.seq_name || 'sequence'}" from email ${a.meta?.next_step ?? ''}`;
   if (a.type === 'no_show') {
     if (a.meta?.repeat) return 'No-show again after rebooking (on hold)';
@@ -241,8 +248,9 @@ export function rel(ts) {
 export function seqSent(lead) {
   const steps = seqOf(lead)?.sequence_steps;
   const at = lead.sequence_step || 0;
-  if (!steps) return at;
-  return steps.filter(s => s.active && s.step <= at).length;
+  const skipped = lead.seq_skipped || 0;
+  if (!steps) return Math.max(at - skipped, 0);
+  return Math.max(steps.filter(s => s.active && s.step <= at).length - skipped, 0);
 }
 
 // True if the sequence still has an email (turned on) after the last one they got.

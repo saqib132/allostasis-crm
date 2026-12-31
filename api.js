@@ -10,7 +10,7 @@ export const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 export const me = { email: '' };
 
 // Only the columns lists need. The big ones (Calendly answers) load when a lead is opened.
-const LIST_COLUMNS = 'id,email,name,status,seq_id,seq_state,needs_reply,sequence_step,next_send_at,last_sent_at,no_show_at,meeting_start_time,attendance_asked_at,utm_campaign,utm_medium,utm_term,utm_content,utm_source,source,showed_at,won_back_at,stop_reason,outlook_conversation_id,timezone,booked_at,reschedule_count,last_rescheduled_at,paid_cents,updated_at,created_at';
+const LIST_COLUMNS = 'id,email,name,status,seq_id,seq_state,needs_reply,sequence_step,next_send_at,last_sent_at,no_show_at,meeting_start_time,attendance_asked_at,utm_campaign,utm_medium,utm_term,utm_content,utm_source,source,showed_at,won_back_at,stop_reason,outlook_conversation_id,timezone,seq_skipped,booked_at,reschedule_count,last_rescheduled_at,paid_cents,updated_at,created_at';
 
 // Search text goes into a filter string, so strip characters that have meaning in that syntax.
 function cleanSearch(text) {
@@ -208,7 +208,7 @@ export const seqStore = { list: [], byId: new Map(), loaded: false };
 
 export async function loadSequences() {
   const { data } = check(await db.from('sequences')
-    .select('id,name,stage,auto_start,active,booking_url,created_at,updated_at,sequence_steps(step,active)')
+    .select('id,name,stage,timing,auto_start,active,booking_url,created_at,updated_at,sequence_steps(step,active,before_hours)')
     .order('stage').order('created_at'));
   seqStore.list = data.map(s => ({
     ...s,
