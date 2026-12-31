@@ -374,6 +374,44 @@ export async function fetchDashboard({ from = null, to = null } = {}) {
   return check(await db.rpc('crm_dashboard', { p_from: from, p_to: to, p_tz: tz })).data;
 }
 
+// ---------- Meta ads ----------
+// Copied from Justin's Meta ad account once a day by n8n (CRM 9) into the meta_* tables. Read only here.
+// Tables without an id column page by row position instead of fetchAllPages.
+async function allRows(build, pageSize = 1000) {
+  const out = [];
+  for (let start = 0; ; start += pageSize) {
+    const { data } = check(await build().range(start, start + pageSize - 1));
+    out.push(...data);
+    if (data.length < pageSize) return out;
+  }
+}
+
+const AD_DAILY_COLUMNS = 'ad_id,date,spend,impressions,reach,clicks,link_clicks,outbound_clicks,landing_page_views,results,result_type,actions,conversions,video,quality_ranking,engagement_rate_ranking,conversion_rate_ranking';
+
+// from = 'YYYY-MM-DD' (ad account time, US Central) or null for everything.
+export async function fetchMetaAds({ from = null } = {}) {
+  const [campaigns, adsets, ads, conversions, daily, runs] = await Promise.all([
+    db.from('meta_campaigns').select('id,name,objective,status,effective_status,buying_type,bid_strategy,daily_budget_cents,lifetime_budget_cents,start_time,stop_time,created_time'),
+    db.from('meta_adsets').select('id,campaign_id,name,status,effective_status,optimization_goal,conversion_event,custom_conversion_id,billing_event,bid_strategy,destination_type,daily_budget_cents,lifetime_budget_cents,start_time,end_time,audience_summary,targeting,attribution_spec'),
+    db.from('meta_ads').select('id,adset_id,campaign_id,name,status,effective_status,format,title,body,description,cta_type,landing_url,url_tags,image_url,video_id,variants,preview_url,instagram_url,created_time,synced_at'),
+    db.from('meta_custom_conversions').select('id,name,custom_event_type,rule,description'),
+    allRows(() => { const q = db.from('meta_ad_daily').select(AD_DAILY_COLUMNS).order('date').order('ad_id'); return from ? q.gte('date', from) : q; }),
+    db.from('meta_sync_runs').select('at,account,since,until').order('id', { ascending: false }).limit(1)
+  ]);
+  return {
+    campaigns: check(campaigns).data, adsets: check(adsets).data, ads: check(ads).data,
+    conversions: check(conversions).data, daily, lastRun: check(runs).data[0] || null
+  };
+}
+
+// Age / gender and placement splits for one ad. Loaded only when the ad is opened.
+export async function fetchMetaBreakdowns(adId, from = null) {
+  return allRows(() => {
+    const q = db.from('meta_ad_breakdowns').select('date,kind,k1,k2,spend,impressions,reach,clicks,link_clicks,actions').eq('ad_id', adId).order('date').order('kind').order('k1').order('k2');
+    return from ? q.gte('date', from) : q;
+  });
+}
+
 // ---------- settings: stages ----------
 // key = null creates a new stage. Rules (unique names, protected stages) live in the database functions.
 export async function saveStage({ key = null, label, description = null, tone = 'white', allowsSequences = true }) {

@@ -31,6 +31,7 @@ and may be in an automatic follow-up email sequence.
 - Changing a stage can start automatic emails; say so before doing it.
 - If a call was moved or booked outside Calendly (Justin changed it in his calendar, agreed a time by text or phone), use change_call_time so the CRM has the right time. It logs a "Rescheduled" entry, moves the lead to Upcoming if needed (stops their follow-up emails, sends nothing) and Slack asks "did they show up?" after the new time. Times are in Justin's time (US Central) unless the user says otherwise. Say the new time back in Central time.
 - Follow-up sequences can be read and edited (get_sequence, create_sequence, update_sequence, save_sequence_email). Switching a sequence on, or making it start automatically, sends real emails: confirm first. Deleting needs confirmed=true after the user agrees.
+- Meta (Facebook/Instagram) ads, read only: ads_overview for every campaign > ad set > ad with spend, clicks, results and the CRM leads, show-ups, clients and revenue they brought; get_ad for everything about one ad (picture, copy, landing page, optimization event, audience, daily numbers, placements, ages); ads_by_day for trends; ads_breakdown for placement or age/gender splits. Ad data syncs from Meta once a day; say when it was last synced if it matters.
 Every lead has a "link" that opens it in the CRM website; share it when useful.`;
 
 type Json = Record<string, unknown>;
@@ -390,6 +391,391 @@ function buildServer(db: any, me: string) {
     ]);
     if (st.error) throw new Error(st.error.message);
     return { stages: st.data, sequences: sq.data || [] };
+  }));
+
+  // ----- Meta ads (read only) -----
+  // The meta_* tables are filled once a day by n8n "CRM 9 - Meta Ads Daily Sync" (about 6pm Pakistan time).
+  // Meta numbers are by the day the ad was shown, in US Central time. CRM numbers (leads, show-ups, clients,
+  // revenue) are by the day the lead came in, matched to an ad by the tags on its link:
+  // utm_campaign = campaign name, utm_term = ad set name, utm_content = ad name.
+
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  const dayArg = z.string().regex(DAY, 'Use a date like 2026-12-01').optional();
+  const chicagoDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  function adRange(from?: string, to?: string) {
+    const until = to || chicagoDay(new Date());
+    const since = from || chicagoDay(new Date(Date.parse(`${until}T12:00:00Z`) - 29 * 864e5));
+    if (since > until) throw new Error('from must be on or before to.');
+    return { since, until };
+  }
+  const n = (v: unknown) => Number(v) || 0;
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const per = (a: number, b: number) => (b > 0 ? r2(a / b) : null);
+  const cents = (v: unknown) => (v == null ? null : r2(n(v) / 100));
+
+  // Reads every row, 1000 at a time (the API stops at 1000 per request).
+  // deno-lint-ignore no-explicit-any
+  async function everyRow(build: () => any) {
+    const out: Json[] = [];
+    for (let i = 0; i < 100000; i += 1000) {
+      const { data, error } = await build().range(i, i + 999);
+      if (error) throw new Error(error.message);
+      out.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    return out;
+  }
+
+  // Adds up day rows. Reach is left out on purpose: people reached per day do not add up across days.
+  function sumDays(rows: Json[]) {
+    const t = { spend: 0, impressions: 0, clicks: 0, link_clicks: 0, outbound_clicks: 0, landing_page_views: 0, results: 0 };
+    const types = new Set<string>();
+    for (const d of rows) {
+      for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += n(d[k]);
+      if (d.result_type) types.add(String(d.result_type));
+    }
+    return {
+      spend_usd: r2(t.spend),
+      impressions: t.impressions,
+      all_clicks: t.clicks,
+      link_clicks: t.link_clicks,
+      outbound_clicks: t.outbound_clicks,
+      landing_page_views: t.landing_page_views,
+      link_ctr_pct: t.impressions ? r2((t.link_clicks / t.impressions) * 100) : null,
+      cost_per_link_click: per(t.spend, t.link_clicks),
+      cpm: t.impressions ? r2((t.spend / t.impressions) * 1000) : null,
+      cost_per_landing_page_view: per(t.spend, t.landing_page_views),
+      results: t.results,
+      result_type: [...types].join(', ') || null,
+      cost_per_result: per(t.spend, t.results),
+    };
+  }
+
+  // Meta action lists ([{action_type, value}]) added up across days.
+  function sumActions(rows: Json[], field: string) {
+    const m = new Map<string, number>();
+    for (const d of rows) for (const a of (Array.isArray(d[field]) ? d[field] : []) as Json[]) {
+      const k = String(a.action_type || '');
+      if (k) m.set(k, (m.get(k) || 0) + n(a.value));
+    }
+    return Object.fromEntries([...m].sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, r2(v)]));
+  }
+
+  function sumVideo(rows: Json[]) {
+    const t: Record<string, number> = { plays: 0, thruplays: 0, p25: 0, p50: 0, p75: 0, p95: 0, p100: 0 };
+    let watch = 0;
+    for (const d of rows) {
+      const v = (d.video || {}) as Json;
+      for (const k of Object.keys(t)) t[k] += n(v[k]);
+      watch += n(v.avg_watch_seconds) * n(v.plays);
+    }
+    if (!t.plays) return null;
+    const pct = (k: string) => r2((t[k] / t.plays) * 100);
+    return {
+      plays: t.plays, thruplays: t.thruplays, avg_watch_seconds: r2(watch / t.plays),
+      watched_25_pct: pct('p25'), watched_50_pct: pct('p50'), watched_75_pct: pct('p75'), watched_95_pct: pct('p95'), watched_100_pct: pct('p100'),
+    };
+  }
+
+  // CRM numbers per campaign / ad set / ad name for the same days.
+  async function crmByName(since: string, until: string) {
+    const start = toUtc(`${since}T00:00`, 'America/Chicago');
+    const end = new Date(toUtc(`${until}T00:00`, 'America/Chicago').getTime() + 864e5);
+    const { data, error } = await db.rpc('crm_dashboard', { p_from: start.toISOString(), p_to: end.toISOString(), p_tz: 'America/Chicago' });
+    if (error) throw new Error(error.message);
+    const key = (...p: unknown[]) => p.map(x => String(x ?? '')).join('\u0001');
+    const rows = ((data?.campaigns || []) as Json[]);
+    const map = new Map<string, Json>();
+    for (const r of rows) map.set(r.ad != null ? key(r.campaign, r.adset, r.ad) : r.adset != null ? key(r.campaign, r.adset) : key(r.campaign), r);
+    const pick = (r: Json | undefined, spend: number) => {
+      const leads = n(r?.n), revenue = n(r?.revenue) / 100;
+      return {
+        leads, applied: n(r?.applied), upcoming: n(r?.upcoming), showed: n(r?.showed), no_shows: n(r?.no_shows),
+        clients: n(r?.clients), revenue_usd: r2(revenue),
+        cost_per_lead: per(spend, leads), cost_per_show: per(spend, n(r?.showed)), cost_per_client: per(spend, n(r?.clients)),
+        roas: spend > 0 ? r2(revenue / spend) : null,
+      };
+    };
+    return { map, key, pick, rows };
+  }
+
+  async function lastSync() {
+    const { data } = await db.from('meta_sync_runs').select('at,since,until,account,counts').order('at', { ascending: false }).limit(1);
+    const s = data?.[0];
+    return s ? { last_synced: central(new Date(s.at)), covered_days: `${s.since} to ${s.until}`, account: s.account } : 'Never synced yet.';
+  }
+
+  // An ad can be named by id or (part of) its name. Refuses to guess between several matches.
+  async function findAd(ref: string) {
+    const r = String(ref || '').trim();
+    if (!r) throw new Error('Say which ad: its name or Meta ad id.');
+    let q = db.from('meta_ads').select('id,name,effective_status');
+    q = /^\d{6,}$/.test(r) ? q.eq('id', r) : q.ilike('name', `%${clean(r)}%`);
+    const { data, error } = await q.limit(10);
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error(`No ad found for "${r}". Use ads_overview to see every ad.`);
+    const exact = data.filter((a: Json) => String(a.name).toLowerCase() === r.toLowerCase());
+    if (data.length > 1 && exact.length !== 1) {
+      throw new Error(`More than one ad matches "${r}": ${data.map((a: Json) => `${a.name} (${a.effective_status}) id ${a.id}`).join('; ')}. Pass the id.`);
+    }
+    return (exact[0] || data[0]) as { id: string; name: string };
+  }
+
+  function breakdownTable(rows: Json[], kind: string) {
+    const m = new Map<string, Json>();
+    for (const b of rows.filter(x => x.kind === kind)) {
+      const k = `${b.k1} / ${b.k2}`;
+      const t = m.get(k) || { [kind === 'placement' ? 'placement' : 'age / gender']: k, spend: 0, impressions: 0, link_clicks: 0, _rows: [] as Json[] };
+      t.spend = n(t.spend) + n(b.spend); t.impressions = n(t.impressions) + n(b.impressions); t.link_clicks = n(t.link_clicks) + n(b.link_clicks);
+      (t._rows as Json[]).push(b);
+      m.set(k, t);
+    }
+    return [...m.values()].sort((a, b) => n(b.spend) - n(a.spend)).map(t => {
+      const conv = { ...sumActions(t._rows as Json[], 'conversions') };
+      const acts = sumActions(t._rows as Json[], 'actions');
+      const { _rows, ...rest } = t;
+      return {
+        ...rest, spend: r2(n(t.spend)),
+        link_ctr_pct: n(t.impressions) ? r2((n(t.link_clicks) / n(t.impressions)) * 100) : null,
+        cost_per_link_click: per(n(t.spend), n(t.link_clicks)),
+        landing_page_views: acts.landing_page_view || 0,
+        conversions: Object.keys(conv).length ? conv : undefined,
+      };
+    });
+  }
+
+  server.registerTool('ads_overview', {
+    title: 'Meta ads: every campaign, ad set and ad with results',
+    description: 'All Meta (Facebook/Instagram) campaigns > ad sets > ads for a date range, each with Meta numbers (spend, impressions, link clicks, CTR, CPC, landing page views, results and cost per result) next to CRM numbers (leads, show-ups, clients, revenue, cost per lead, return on ad spend). Also the account totals, the custom conversions and when the data was last synced from Meta. Use get_ad for everything about one ad.',
+    inputSchema: z.object({
+      from: dayArg.describe('First day, YYYY-MM-DD in US Central time. Default: 30 days ago'),
+      to: dayArg.describe('Last day, YYYY-MM-DD. Default: today'),
+      only_running: z.boolean().default(false).describe('Only ads that are running right now'),
+    }),
+    annotations: readOnly,
+  }, run(async ({ from, to, only_running }) => {
+    const { since, until } = adRange(from, to);
+    const [camps, sets, ads, convs, daily, crm, sync] = await Promise.all([
+      everyRow(() => db.from('meta_campaigns').select('id,name,objective,effective_status,bid_strategy,daily_budget_cents,lifetime_budget_cents').order('id')),
+      everyRow(() => db.from('meta_adsets').select('id,campaign_id,name,effective_status,optimization_goal,conversion_event,custom_conversion_id,daily_budget_cents,lifetime_budget_cents,audience_summary').order('id')),
+      everyRow(() => db.from('meta_ads').select('id,adset_id,campaign_id,name,effective_status,format,landing_url,cta_type').order('id')),
+      everyRow(() => db.from('meta_custom_conversions').select('id,name,custom_event_type,rule,is_archived').order('id')),
+      everyRow(() => db.from('meta_ad_daily').select('ad_id,date,spend,impressions,clicks,link_clicks,outbound_clicks,landing_page_views,results,result_type').gte('date', since).lte('date', until).order('ad_id').order('date')),
+      crmByName(since, until),
+      lastSync(),
+    ]);
+    const convName = new Map(convs.map(c => [c.id, c.name]));
+    const dayBy = new Map<string, Json[]>();
+    for (const d of daily) (dayBy.get(d.ad_id as string) || dayBy.set(d.ad_id as string, []).get(d.ad_id as string)!).push(d);
+    const campName = new Map(camps.map(c => [c.id, c.name]));
+    const setName = new Map(sets.map(s => [s.id, s.name]));
+    const matched = new Set<string>();
+
+    const adOut = (a: Json) => {
+      const rows = dayBy.get(a.id as string) || [];
+      const meta = sumDays(rows);
+      const k = crm.key(campName.get(a.campaign_id), setName.get(a.adset_id), a.name);
+      matched.add(k);
+      return { id: a.id, name: a.name, status: a.effective_status, format: a.format, button: a.cta_type, landing_url: a.landing_url, meta, crm: crm.pick(crm.map.get(k), meta.spend_usd), _rows: rows };
+    };
+    const tree = camps.map(c => {
+      const adsets = sets.filter(s => s.campaign_id === c.id).map(s => {
+        const list = ads.filter(a => a.adset_id === s.id).map(adOut).filter(a => !only_running || a.status === 'ACTIVE');
+        const meta = sumDays(list.flatMap(a => a._rows));
+        const k = crm.key(c.name, s.name); matched.add(k);
+        return {
+          id: s.id, name: s.name, status: s.effective_status,
+          optimizing_for: [s.optimization_goal, s.conversion_event, s.custom_conversion_id ? `custom conversion "${convName.get(s.custom_conversion_id) || s.custom_conversion_id}"` : null].filter(Boolean).join(' / '),
+          daily_budget_usd: cents(s.daily_budget_cents), lifetime_budget_usd: cents(s.lifetime_budget_cents),
+          audience: s.audience_summary, meta, crm: crm.pick(crm.map.get(k), meta.spend_usd),
+          ads: list.map(({ _rows, ...a }) => a),
+          _rows: list.flatMap(a => a._rows),
+        };
+      }).filter(s => s.ads.length);
+      const meta = sumDays(adsets.flatMap(s => s._rows));
+      const k = crm.key(c.name); matched.add(k);
+      return {
+        id: c.id, name: c.name, status: c.effective_status, objective: c.objective, bid_strategy: c.bid_strategy,
+        daily_budget_usd: cents(c.daily_budget_cents), lifetime_budget_usd: cents(c.lifetime_budget_cents),
+        meta, crm: crm.pick(crm.map.get(k), meta.spend_usd),
+        adsets: adsets.map(({ _rows, ...s }) => s),
+      };
+    }).filter(c => c.adsets.length || (!only_running && c.meta.spend_usd > 0))
+      .sort((a, b) => b.meta.spend_usd - a.meta.spend_usd);
+
+    const totalMeta = sumDays(daily);
+    const campRows = crm.rows.filter(r => r.adset == null);
+    const totalCrm = crm.pick({ n: campRows.reduce((s, r) => s + n(r.n), 0), applied: campRows.reduce((s, r) => s + n(r.applied), 0), upcoming: campRows.reduce((s, r) => s + n(r.upcoming), 0), showed: campRows.reduce((s, r) => s + n(r.showed), 0), no_shows: campRows.reduce((s, r) => s + n(r.no_shows), 0), clients: campRows.reduce((s, r) => s + n(r.clients), 0), revenue: campRows.reduce((s, r) => s + n(r.revenue), 0) }, totalMeta.spend_usd);
+    const unmatched = crm.rows.filter(r => r.ad != null && !matched.has(crm.key(r.campaign, r.adset, r.ad)))
+      .map(r => ({ utm_campaign: r.campaign, utm_term: r.adset, utm_content: r.ad, leads: r.n, clients: r.clients, revenue_usd: r2(n(r.revenue) / 100) }));
+
+    return {
+      days: `${since} to ${until} (US Central)`,
+      sync,
+      notes: 'Meta numbers are by the day the ad was shown. CRM numbers are leads that came in during these days, matched by the link tags (utm_campaign = campaign name, utm_term = ad set name, utm_content = ad name). Results = what Meta counts for the goal each ad set optimizes for. Reach is not added up across days.',
+      totals: { meta: totalMeta, crm_leads_tagged_with_any_campaign: totalCrm },
+      campaigns: tree,
+      crm_leads_not_matched_to_a_meta_ad: unmatched.length ? unmatched : undefined,
+      custom_conversions: convs,
+    };
+  }));
+
+  server.registerTool('get_ad', {
+    title: 'Meta ads: everything about one ad',
+    description: 'Everything about one Meta ad: the picture (image_url) and preview link, format, headline, primary text, description, button, landing page and link tags, text variations, carousel cards; what the ad set tells Meta to get (objective, optimization goal, pixel event, custom conversion and its rule, attribution window, budget, bidding); the audience (plain-words summary plus full targeting); Meta numbers for the range (spend, impressions, clicks, CTR, CPC, CPM, landing page views, results, cost per result, every action and conversion, video watch rates, quality/engagement/conversion rankings), a day-by-day table, placement and age/gender splits; and CRM numbers (leads, show-ups, clients, revenue, ROAS).',
+    inputSchema: z.object({
+      ad: z.string().describe('Ad name (or part of it) or Meta ad id'),
+      from: dayArg.describe('First day, YYYY-MM-DD in US Central time. Default: 30 days ago'),
+      to: dayArg.describe('Last day, YYYY-MM-DD. Default: today'),
+      include_raw: z.boolean().default(false).describe('Also return the raw objects Meta sent (large)'),
+    }),
+    annotations: readOnly,
+  }, run(async ({ ad, from, to, include_raw }) => {
+    const { since, until } = adRange(from, to);
+    const found = await findAd(ad);
+    const { data: a, error } = await db.from('meta_ads').select('*').eq('id', found.id).single();
+    if (error) throw new Error(error.message);
+    const [setQ, campQ, daily, splits, crm, sync] = await Promise.all([
+      a.adset_id ? db.from('meta_adsets').select('*').eq('id', a.adset_id).maybeSingle() : Promise.resolve({ data: null }),
+      a.campaign_id ? db.from('meta_campaigns').select('*').eq('id', a.campaign_id).maybeSingle() : Promise.resolve({ data: null }),
+      everyRow(() => db.from('meta_ad_daily').select('*').eq('ad_id', a.id).gte('date', since).lte('date', until).order('date')),
+      everyRow(() => db.from('meta_ad_breakdowns').select('kind,k1,k2,spend,impressions,link_clicks,actions,conversions').eq('ad_id', a.id).gte('date', since).lte('date', until).order('date').order('kind').order('k1').order('k2')),
+      crmByName(since, until),
+      lastSync(),
+    ]);
+    const s = setQ.data as Json | null, c = campQ.data as Json | null;
+    let conv: Json | null = null;
+    if (s?.custom_conversion_id) {
+      const { data } = await db.from('meta_custom_conversions').select('id,name,custom_event_type,rule,description,is_archived').eq('id', s.custom_conversion_id).maybeSingle();
+      conv = data || { id: s.custom_conversion_id };
+    }
+    const meta = sumDays(daily);
+    const latest = [...daily].reverse().find(d => d.quality_ranking && d.quality_ranking !== 'UNKNOWN') || daily[daily.length - 1];
+    const crmRow = crm.map.get(crm.key(c?.name, s?.name, a.name));
+    const strip = (o: Json | null) => { if (!o) return o; const { raw, ...rest } = o; return include_raw ? o : rest; };
+
+    return {
+      days: `${since} to ${until} (US Central)`,
+      sync,
+      ad: {
+        id: a.id, name: a.name, status: a.effective_status, set_status: a.status, format: a.format,
+        image_url: a.image_url, image_note: 'Meta picture links expire after a few days; they are refreshed by the daily sync.',
+        preview_url: a.preview_url, instagram_url: a.instagram_url, facebook_post_id: a.facebook_post_id, video_id: a.video_id,
+        headline: a.title, primary_text: a.body, description: a.description, button: a.cta_type,
+        landing_url: a.landing_url, url_tags: a.url_tags, variations: a.variants,
+        creative_id: a.creative_id, creative_name: a.creative_name, created: a.created_time, updated: a.updated_time,
+        creative: a.creative, raw: include_raw ? a.raw : undefined,
+      },
+      what_meta_is_told_to_get: {
+        campaign: c?.name, campaign_objective: c?.objective, campaign_status: c?.effective_status,
+        campaign_budget: { daily_usd: cents(c?.daily_budget_cents), lifetime_usd: cents(c?.lifetime_budget_cents), bid_strategy: c?.bid_strategy, buying_type: c?.buying_type },
+        ad_set: s?.name, ad_set_status: s?.effective_status,
+        optimization_goal: s?.optimization_goal, pixel_event: s?.conversion_event, pixel_id: s?.pixel_id,
+        custom_conversion: conv, promoted_object: s?.promoted_object, attribution: s?.attribution_spec,
+        billing_event: s?.billing_event, bid_strategy: s?.bid_strategy, destination: s?.destination_type,
+        ad_set_budget: { daily_usd: cents(s?.daily_budget_cents), lifetime_usd: cents(s?.lifetime_budget_cents) },
+        schedule: { start: s?.start_time, end: s?.end_time },
+      },
+      audience: { summary: s?.audience_summary, targeting: s?.targeting },
+      meta_numbers: {
+        ...meta,
+        video: sumVideo(daily),
+        latest_rankings: latest ? { day: latest.date, quality: latest.quality_ranking, engagement_rate: latest.engagement_rate_ranking, conversion_rate: latest.conversion_rate_ranking } : null,
+        actions: sumActions(daily, 'actions'),
+        conversions: sumActions(daily, 'conversions'),
+        action_values_usd: sumActions(daily, 'action_values'),
+      },
+      by_day: daily.map(d => ({ date: d.date, spend: n(d.spend), impressions: d.impressions, reach: d.reach, frequency: d.frequency, link_clicks: d.link_clicks, landing_page_views: d.landing_page_views, results: n(d.results), link_ctr: d.link_ctr, cpc: d.cpc, cpm: d.cpm })),
+      by_placement: breakdownTable(splits, 'placement'),
+      by_age_and_gender: breakdownTable(splits, 'age_gender'),
+      crm_numbers: { ...crm.pick(crmRow, meta.spend_usd), matched_by: `utm_campaign "${c?.name ?? ''}", utm_term "${s?.name ?? ''}", utm_content "${a.name}"`, leads_link: `${CRM_URL}/#/leads` },
+      ad_set_raw: include_raw ? strip(s) : undefined,
+      campaign_raw: include_raw ? strip(c) : undefined,
+    };
+  }));
+
+  server.registerTool('ads_by_day', {
+    title: 'Meta ads: day by day',
+    description: 'Day-by-day Meta numbers (spend, impressions, link clicks, landing page views, results, CTR, CPC) for the whole account, one campaign, one ad set or one ad. Good for spotting trends, spikes and fatigue.',
+    inputSchema: z.object({
+      level: z.enum(['account', 'campaign', 'adset', 'ad']).default('account'),
+      name: z.string().optional().describe('Name (or part of it) or Meta id of the campaign / ad set / ad. Not needed for account'),
+      from: dayArg.describe('First day, YYYY-MM-DD in US Central time. Default: 30 days ago'),
+      to: dayArg.describe('Last day, YYYY-MM-DD. Default: today'),
+    }),
+    annotations: readOnly,
+  }, run(async ({ level, name, from, to }) => {
+    const { since, until } = adRange(from, to);
+    let adIds: string[] | null = null, label = 'Whole ad account';
+    if (level !== 'account') {
+      if (!name) throw new Error(`Say which ${level}: its name or id.`);
+      if (level === 'ad') { const f = await findAd(name); adIds = [f.id]; label = `Ad "${f.name}"`; }
+      else {
+        const table = level === 'campaign' ? 'meta_campaigns' : 'meta_adsets';
+        const r = String(name).trim();
+        let q = db.from(table).select('id,name');
+        q = /^\d{6,}$/.test(r) ? q.eq('id', r) : q.ilike('name', `%${clean(r)}%`);
+        const { data, error } = await q.limit(10);
+        if (error) throw new Error(error.message);
+        const exact = (data || []).filter((x: Json) => String(x.name).toLowerCase() === r.toLowerCase());
+        if (!data?.length) throw new Error(`No ${level} found for "${r}".`);
+        if (data.length > 1 && exact.length !== 1) throw new Error(`More than one ${level} matches "${r}": ${data.map((x: Json) => `${x.name} id ${x.id}`).join('; ')}. Pass the id.`);
+        const hit = exact[0] || data[0];
+        label = `${level === 'campaign' ? 'Campaign' : 'Ad set'} "${hit.name}"`;
+        const ads = await everyRow(() => db.from('meta_ads').select('id').eq(level === 'campaign' ? 'campaign_id' : 'adset_id', hit.id).order('id'));
+        adIds = ads.map(x => x.id as string);
+        if (!adIds.length) return { what: label, days: `${since} to ${until}`, by_day: [] };
+      }
+    }
+    const rows = await everyRow(() => {
+      let q = db.from('meta_ad_daily').select('ad_id,date,spend,impressions,clicks,link_clicks,outbound_clicks,landing_page_views,results,result_type').gte('date', since).lte('date', until);
+      if (adIds) q = q.in('ad_id', adIds);
+      return q.order('date').order('ad_id');
+    });
+    const byDate = new Map<string, Json[]>();
+    for (const d of rows) (byDate.get(d.date as string) || byDate.set(d.date as string, []).get(d.date as string)!).push(d);
+    return {
+      what: label, days: `${since} to ${until} (US Central)`,
+      totals: sumDays(rows),
+      by_day: [...byDate].map(([date, list]) => { const t = sumDays(list); return { date, spend: t.spend_usd, impressions: t.impressions, link_clicks: t.link_clicks, link_ctr_pct: t.link_ctr_pct, cpc: t.cost_per_link_click, landing_page_views: t.landing_page_views, results: t.results }; }),
+    };
+  }));
+
+  server.registerTool('ads_breakdown', {
+    title: 'Meta ads: placement and age/gender splits',
+    description: 'Which placements (Facebook feed, Instagram reels, stories...) and which ages and genders the money went to and how they did (spend, impressions, link clicks, CTR, CPC, landing page views, conversions), for the whole account or one campaign or ad.',
+    inputSchema: z.object({
+      kind: z.enum(['placement', 'age_gender']),
+      ad: z.string().optional().describe('Limit to one ad (name or id). Leave out for the whole account'),
+      campaign: z.string().optional().describe('Limit to one campaign (name or id)'),
+      from: dayArg.describe('First day, YYYY-MM-DD in US Central time. Default: 30 days ago'),
+      to: dayArg.describe('Last day, YYYY-MM-DD. Default: today'),
+    }),
+    annotations: readOnly,
+  }, run(async ({ kind, ad, campaign, from, to }) => {
+    const { since, until } = adRange(from, to);
+    let adIds: string[] | null = null, label = 'Whole ad account';
+    if (ad) { const f = await findAd(ad); adIds = [f.id]; label = `Ad "${f.name}"`; }
+    else if (campaign) {
+      const r = String(campaign).trim();
+      let q = db.from('meta_campaigns').select('id,name');
+      q = /^\d{6,}$/.test(r) ? q.eq('id', r) : q.ilike('name', `%${clean(r)}%`);
+      const { data, error } = await q.limit(10);
+      if (error) throw new Error(error.message);
+      const exact = (data || []).filter((x: Json) => String(x.name).toLowerCase() === r.toLowerCase());
+      if (!data?.length) throw new Error(`No campaign found for "${r}".`);
+      if (data.length > 1 && exact.length !== 1) throw new Error(`More than one campaign matches "${r}": ${data.map((x: Json) => `${x.name} id ${x.id}`).join('; ')}. Pass the id.`);
+      const hit = exact[0] || data[0];
+      label = `Campaign "${hit.name}"`;
+      adIds = (await everyRow(() => db.from('meta_ads').select('id').eq('campaign_id', hit.id).order('id'))).map(x => x.id as string);
+      if (!adIds.length) return { what: label, rows: [] };
+    }
+    const rows = await everyRow(() => {
+      let q = db.from('meta_ad_breakdowns').select('ad_id,date,kind,k1,k2,spend,impressions,link_clicks,actions,conversions').eq('kind', kind).gte('date', since).lte('date', until);
+      if (adIds) q = q.in('ad_id', adIds);
+      return q.order('ad_id').order('date').order('k1').order('k2');
+    });
+    return { what: label, days: `${since} to ${until} (US Central)`, rows: breakdownTable(rows, kind) };
   }));
 
   // ----- write tools -----

@@ -16,6 +16,10 @@ Plain-words guide for whoever changes this next (you, or Claude Code in a later 
 | `sequence_enrollments` | `lead_id` (deleted with the lead), `seq_id` | One row per time a lead was on a sequence: started, ended, end state and reason, last email. Filled by the `leads_track_enrollment` trigger, read by `crm_sequence_stats` for the Analytics view. Never written by the app. |
 | `payments` | Stripe charge (`stripe_charge_id`, unique) | Every successful Stripe payment, written only by the Stripe workflow in n8n through `crm_record_payment` / `crm_record_refund` (service role). `lead_id` is set when the payer's email matches a lead; payments from people not in the CRM stay unlinked and the `leads_link_payments` trigger attaches them when that email shows up later (history only, stage unchanged). Deleting a lead unlinks its payments. `leads.paid_cents` is the lead's total minus refunds, kept up to date by `private.crm_recalc_paid`. |
 | `lead_summaries` | `lead_id` (one per lead) | The AI summary shown at the top of a lead's panel. Written only by the `lead-summary` Edge Function, with the signed-in user's token (RLS: allowed users only). `based_on_activity_at` is the newest timeline entry it read; when a newer entry exists the panel shows "New activity since" and the next click writes a fresh one. Deleting a lead deletes its summary. |
+| `meta_campaigns`, `meta_adsets`, `meta_ads`, `meta_custom_conversions` | Meta id | Justin's Meta ad account, copied once a day by n8n CRM 9: names, status, goal, budget, what each ad set optimizes for, the audience (in plain words in `audience_summary`, full in `targeting`), and each ad's picture, text, button, landing page and link tags. Rows Meta no longer lists stay, marked `NOT_LISTED`. |
+| `meta_ad_daily` | `ad_id` + `date` | One row per ad per day (US Central days): spend, impressions, clicks, link clicks, landing page views, Meta's Results for the ad set's goal, every action and conversion, video watch numbers, rankings. |
+| `meta_ad_breakdowns` | `ad_id` + `date` + `kind` + `k1` + `k2` | The same numbers split by age and gender (`kind = age_gender`) and by where the ad was shown (`kind = placement`). |
+| `meta_sync_runs` | `id` | One row per daily Meta sync: the days it covered, how many rows, and the account (name, currency, lifetime spend). Kept 180 days. |
 
 Calls set or moved by hand (`crm_move_call`, from the lead panel or Claude): `leads.call_set_by_hand` is true, the lead is unlinked from its old
 Calendly booking, and that booking gets `moved_by_hand_at` / `moved_to`. The next Calendly booking sets the flag back to false.
@@ -81,6 +85,22 @@ something new lands on the timeline. "Generate again" forces a fresh one.
 Secrets: `OPENAI_API_KEY` (required) and `OPENAI_MODEL` (optional, default `gpt-6-luna`, the cheapest OpenAI text model in
 Dec 2026; falls back to `gpt-4o-mini` if that model is refused). Each summary costs a fraction of a cent. Uses no n8n runs.
 
+## Meta ads (Ads page)
+
+n8n workflow CRM 9 ("Meta Ads Daily Sync") reads Justin's ad account with a read-only Meta key (n8n credential
+"Meta Ads (read-only)", a system-user token with `ads_read` only) and calls `crm_ads_ingest(p)` once with everything.
+`crm_ads_window()` tells it which days to read: everything since 2026-11-01 on the first run, then the last 28 days,
+because Meta keeps revising conversions for a few days. Each run replaces those days, so the numbers always match
+Meta. Both functions run only with the service key (n8n); signed-in CRM users can read the tables, nobody can write them.
+Successful runs are not saved in n8n, because Meta puts the key inside its paging links.
+
+The Ads page (`views/campaigns.js`, not `ads.js`, and no CSS class starting with `ad-`, because ad blockers hide those)
+shows campaign > ad set > ad with Meta numbers next to CRM numbers. Leads are matched to an ad by the link tags:
+`utm_campaign` = campaign name, `utm_term` = ad set name, `utm_content` = ad name (the same rows the Dashboard counts).
+Renaming an ad in Meta splits its leads between the old and new name. Ad pictures load straight from Meta's image
+servers (`*.fbcdn.net` is allowed in the page's image rule); Meta's picture links expire after a few days and are
+refreshed by every sync. One sync is 1 n8n run a day.
+
 ## How to add a field to leads
 
 **Quick, for something you are still trying out:** put it in `extra`, no schema change.
@@ -110,7 +130,7 @@ For custom wording in the timeline (with names, steps etc.), add a line to `acti
 | `templates.js` | `{{first_name}}` / `{{booking_link}}` filling, which booking link to use, and email thread subjects. |
 | `csv.js` | The one CSV writer (quoting, Excel formula guard, download). |
 | `config.js` | Supabase URL and publishable key, booking page links. |
-| `views/*.js` | One file per page (dashboard, leads, pipeline, activity, emails, settings). They only use the shared files above. |
+| `views/*.js` | One file per page (dashboard, leads, pipeline, activity, emails, settings, campaigns = the Ads page). They only use the shared files above. |
 
 If you find yourself copying a function into a second file, move it into one of the shared files instead and import it.
 
