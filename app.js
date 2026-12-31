@@ -10,9 +10,11 @@ import * as emailsView from './views/emails.js';
 import * as dashboardView from './views/dashboard.js';
 import * as settingsView from './views/settings.js';
 import * as calendarView from './views/calendar.js';
+import * as campaignsView from './views/campaigns.js';
 
 const VIEWS = {
   dashboard: { mod: dashboardView, icon: icons.chart, title: 'Dashboard', sub: 'How many leads, where they come from, where they are now, and how each Meta campaign, ad set and ad is doing.' },
+  meta:     { mod: campaignsView, icon: icons.megaphone, title: 'Ads', sub: 'Every Meta campaign, ad set and ad: spend, clicks and results from Meta next to leads, clients and revenue from the CRM. Updated from Meta once a day.' },
   leads:    { mod: leadsView,    icon: icons.table,    title: 'Leads',    sub: 'Everyone who booked a call or filled in the coaching-call form, what stage they are in, and which emails they are getting.', stats: true },
   pipeline: { mod: pipelineView, icon: icons.board,    title: 'Pipeline', sub: 'The same leads, grouped by stage.', stats: true },
   calendar:  { mod: calendarView, icon: icons.calendar, title: 'Calendar',  sub: 'Every Calendly call on a calendar, so you can see which days and times are already booked.' },

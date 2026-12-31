@@ -462,5 +462,6 @@ export const icons = {
   down: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5v10M5.5 10.5L10 15l4.5-4.5"/></svg>',
   chevron: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg>',
   calendar: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="1.5"/><path d="M3 8.5h14M7 2.5v4M13 2.5v4"/></svg>',
+  megaphone: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 8v4h2.5l6 3.5v-11L6 8H3.5z"/><path d="M6 12l1 4h2l-1-3.6M15 7.5a3.5 3.5 0 0 1 0 5"/></svg>',
   download: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 8.5L10 13l4.5-4.5M3.5 16.5h13"/></svg>'
 };
