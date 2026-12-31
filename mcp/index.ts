@@ -983,7 +983,7 @@ function buildServer(db: any, me: string) {
         };
       }),
       placeholders: remind
-        ? '{{first_name}}, {{call_time}} (e.g. "Thursday, January 7 at 10:00 AM CST", in the lead\'s time zone), {{join_link}} (their Zoom link) and {{reschedule_link}} (their Calendly reschedule link) are filled in for each lead when the email is sent.'
+        ? '{{first_name}}, {{call_time}} (e.g. "Thursday, January 7 at 10:00 AM CST", in the lead\'s time zone), {{join_link}} (their Zoom link), {{reschedule_link}} (their Calendly reschedule link) and {{booking_link}} (the booking page) are filled in for each lead when the email is sent.'
         : '{{first_name}} and {{booking_link}} are filled in for each lead when the email is sent.',
     };
   }
@@ -999,7 +999,7 @@ function buildServer(db: any, me: string) {
 
   server.registerTool('create_sequence', {
     title: 'Create a follow-up sequence',
-    description: 'Create a new follow-up email sequence for a stage, optionally with its emails. It is created switched OFF so nothing sends until the user turns it on with update_sequence. Emails can use {{first_name}} and {{booking_link}}. For call reminders in the Upcoming stage use timing "before_call": each email then needs hours_before_call (in order, each closer to the call), and can use {{call_time}}, {{join_link}} and {{reschedule_link}}.',
+    description: 'Create a new follow-up email sequence for a stage, optionally with its emails. It is created switched OFF so nothing sends until the user turns it on with update_sequence. Emails can use {{first_name}} and {{booking_link}}. For call reminders in the Upcoming stage use timing "before_call": each email then needs hours_before_call (in order, each closer to the call), and can also use {{call_time}}, {{join_link}} and {{reschedule_link}}.',
     inputSchema: z.object({
       name: z.string().min(1).max(80),
       stage: z.string().describe('Stage name, e.g. "No-show". Only stages that allow emails work. before_call sequences must be Upcoming.'),
