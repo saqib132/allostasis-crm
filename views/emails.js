@@ -7,10 +7,14 @@ import {
 import { esc, toast, confirmModal, STATUS, stageLabel, pill } from '../ui.js';
 import { openDrawer } from '../drawer.js';
 import { STAGE_ORDER } from '../actions.js';
-import { fillTemplate, startsThread, subjectFor, threadSubjectAfter } from '../templates.js';
+import { fillTemplate, startsThread, subjectFor, threadSubjectAfter, beforeText, REMINDER_SAMPLE, PLACEHOLDERS, REMINDER_PLACEHOLDERS } from '../templates.js';
 import { DEFAULT_BOOKING_LINK } from '../config.js';
 
 const MAX_STEPS = 30;
+// "Before the call" reminders only exist for the Upcoming stage (database rule too).
+const REMINDER_STAGE = 'booked';
+const isReminders = s => s?.timing === 'before_call';
+const REMINDER_BODY = 'Hi {{first_name}},\n\nJust a reminder that our call is on {{call_time}}.\n\nJoin here: {{join_link}}\n\nIf that time no longer works, you can pick a new one here: {{reschedule_link}}\n\nJustin';
 const st = { seqId: null, steps: [], current: null, draft: null, settings: null, onIt: 0, view: 'emails', range: 'all', stats: null, showPeople: false };
 let root = null;
 const $ = sel => root.querySelector(sel);
@@ -63,25 +67,29 @@ function renderNav() {
       <div class="seq-group">
         <div class="seq-group-head">
           <span>${esc(stageLabel(stage))}</span>
-          <button class="link small" data-new="${stage}" title="New sequence for ${esc(stageLabel(stage))}">+ New</button>
+          <span>
+            ${stage === REMINDER_STAGE ? `<button class="link small" data-new="${stage}" data-timing="before_call" title="Reminders that go out before the lead's call">+ Reminders</button>` : ''}
+            <button class="link small" data-new="${stage}" title="New sequence for ${esc(stageLabel(stage))}">+ New</button>
+          </span>
         </div>
         ${items.length ? items.map(s => `
           <button class="seq-item${s.id === st.seqId ? ' active' : ''}${s.active ? '' : ' off'}" data-seq="${esc(s.id)}">
             <span class="seq-item-name">${esc(s.name)}</span>
             <span class="seq-item-meta">
               ${s.auto_start ? '<span class="mini-tag accent">Auto</span>' : '<span class="mini-tag">Manual</span>'}
+              ${isReminders(s) ? '<span class="mini-tag">Before call</span>' : ''}
               ${s.active ? '' : '<span class="mini-tag">Off</span>'}
               <span>${s.total} ${s.total === 1 ? 'email' : 'emails'}</span>
             </span>
           </button>`).join('') : '<p class="seq-none">None yet</p>'}
       </div>`;
   }).join('');
-  $('#seq-nav').innerHTML = groups + `<p class="step-list-note"><strong>Auto</strong> starts by itself when a lead moves into that stage. Only one per stage can be Auto. <strong>Manual</strong> ones you start from a lead's panel.</p>`;
+  $('#seq-nav').innerHTML = groups + `<p class="step-list-note"><strong>Auto</strong> starts by itself when a lead moves into that stage. Only one per stage can be Auto. <strong>Manual</strong> ones you start from a lead's panel. <strong>Before call</strong> ones are reminders timed from the lead's call.</p>`;
 }
 
 async function onNavClick(e) {
   const nb = e.target.closest('[data-new]');
-  if (nb) { await newSequence(nb.dataset.new); return; }
+  if (nb) { await newSequence(nb.dataset.new, nb.dataset.timing || 'after_stage'); return; }
   const b = e.target.closest('[data-seq]');
   if (!b || b.dataset.seq === st.seqId) return;
   if (hasUnsaved() && !(await confirmModal({ title: 'Discard changes?', text: 'You have changes on this sequence that are not saved.', yes: 'Discard' }))) return;
@@ -92,17 +100,16 @@ function renderEmpty() {
   $('#seq-main').innerHTML = `<div class="panel empty-state"><h2>No sequences yet</h2><p class="muted">Click "+ New" next to a stage on the left to make one.</p></div>`;
 }
 
-async function newSequence(stage) {
+async function newSequence(stage, timing = 'after_stage') {
   if (hasUnsaved() && !(await confirmModal({ title: 'Discard changes?', text: 'You have changes on this sequence that are not saved.', yes: 'Discard' }))) return;
   const label = stageLabel(stage);
   try {
     // Starts switched off, with one email that is also off, so nothing half-written can go out.
-    const { id } = await createSequence({ name: `New ${label} sequence`, stage, active: false, auto_start: false });
-    await addStep(id, {
-      step: 1, delay_days: 1, active: false,
-      subject: 'Following up',
-      body: 'Hi {{first_name}},\n\n\n\n{{booking_link}}\n\nJustin'
-    });
+    const remind = timing === 'before_call';
+    const { id } = await createSequence({ name: remind ? 'Call reminders' : `New ${label} sequence`, stage, timing, active: false, auto_start: false });
+    await addStep(id, remind
+      ? { step: 1, delay_days: 0, before_hours: 24, active: false, subject: 'Your call with Dr. Justin', body: REMINDER_BODY }
+      : { step: 1, delay_days: 1, active: false, subject: 'Following up', body: 'Hi {{first_name}},\n\n\n\n{{booking_link}}\n\nJustin' });
     await loadSequences();
     renderNav();
     await openSequence(id);
@@ -319,6 +326,10 @@ function renderMain() {
 function whoGetsIt(d) {
   const label = stageLabel(d.stage);
   if (!d.active) return 'Off. Nobody gets these emails until you turn it on.';
+  if (isReminders(seq())) {
+    if (d.auto_start) return 'Everyone with a call booked gets these before their call (new bookings, reschedules and calls you set by hand). Reminders whose time already passed are skipped.';
+    return 'Nobody gets these automatically. Start them for a lead in Upcoming from their panel.';
+  }
   if (d.auto_start) return `Every lead that moves to ${label} gets this automatically.`;
   return `Nobody gets this automatically. Start it for a lead from their panel (they must be in ${label}).`;
 }
@@ -333,11 +344,12 @@ function renderSettings() {
     <div class="seq-settings-grid">
       <label class="field"><span>Sequence name</span><input type="text" id="s-name" maxlength="80" value="${esc(d.name)}"></label>
       <label class="field"><span>For leads in</span>
-        <select id="s-stage">${STAGE_ORDER.map(k => `<option value="${k}"${k === d.stage ? ' selected' : ''}>${esc(stageLabel(k))}</option>`).join('')}</select>
+        <select id="s-stage" ${isReminders(s) ? 'disabled title="Reminders count back from the call, so they only work in Upcoming"' : ''}>${STAGE_ORDER.map(k => `<option value="${k}"${k === d.stage ? ' selected' : ''}>${esc(stageLabel(k))}</option>`).join('')}</select>
       </label>
+      ${isReminders(s) ? `<p class="hint seq-link-field">Timing: <strong>before the call</strong>. Each email goes a set time before the lead's call.</p>` : `
       <label class="field seq-link-field"><span>Booking link (optional)</span>
         <input type="url" id="s-link" placeholder="Empty = the same Calendly they booked before" value="${esc(d.booking_url)}">
-      </label>
+      </label>`}
     </div>
     <div class="seq-switches">
       <label class="switch"><input type="checkbox" id="s-active" ${d.active ? 'checked' : ''}><span class="switch-ui"></span><span>Turned on</span></label>
@@ -357,7 +369,7 @@ function renderSettings() {
   const sync = () => {
     d.name = $('#s-name').value;
     d.stage = $('#s-stage').value;
-    d.booking_url = $('#s-link').value.trim();
+    d.booking_url = $('#s-link') ? $('#s-link').value.trim() : d.booking_url;
     d.active = $('#s-active').checked;
     d.auto_start = $('#s-auto').checked;
     const dirty = isSettingsDirty();
@@ -442,7 +454,17 @@ function position(step) {
 function isStepDirty() {
   const s = current();
   const d = st.draft;
-  return !!(s && d && (d.subject !== s.subject || d.body !== s.body || Number(d.delay_days) !== Number(s.delay_days) || d.active !== s.active || !!d.new_thread !== !!s.new_thread));
+  return !!(s && d && (d.subject !== s.subject || d.body !== s.body || Number(d.delay_days) !== Number(s.delay_days) || d.active !== s.active || !!d.new_thread !== !!s.new_thread
+    || (isReminders(seq()) && beforeHours(d) !== Number(s.before_hours))));
+}
+
+// Reminder timing is typed as a number + days/hours; stored as hours.
+function beforeHours(d) {
+  return Number(d.before_value) * (d.before_unit === 'days' ? 24 : 1);
+}
+function splitHours(h) {
+  const n = Number(h) || 24;
+  return n >= 24 && n % 24 === 0 ? { before_value: n / 24, before_unit: 'days' } : { before_value: n, before_unit: 'hours' };
 }
 
 function dayOf(step) {
@@ -460,16 +482,18 @@ function renderSteps() {
 
 function renderStepList() {
   const label = stageLabel(seq().stage);
-  $('#step-list').innerHTML = `<div class="step-list-head">Emails</div>` + st.steps.map(s => `
+  $('#step-list').innerHTML = `<div class="step-list-head">${isReminders(seq()) ? 'Reminders' : 'Emails'}</div>` + st.steps.map(s => `
     <button class="step-item${s.step === st.current ? ' active' : ''}${s.active ? '' : ' off'}" data-step="${s.step}">
       <span class="step-num">${position(s.step)}</span>
       <span class="step-info">
-        <span class="step-day">${s.active ? `Day ${fmtDays(dayOf(s.step))}` : 'Off, skipped'}</span>
+        <span class="step-day">${!s.active ? 'Off, skipped' : isReminders(seq()) ? `${esc(beforeText(s.before_hours))} the call` : `Day ${fmtDays(dayOf(s.step))}`}</span>
         <span class="step-subject">${s.active && startsThread(s, st.steps) ? '<span class="new-mail-tag">New email</span>' : ''}${esc(s.active ? subjectFor(s, st.steps) : s.subject)}</span>
       </span>
     </button>`).join('') +
     (st.steps.length < MAX_STEPS ? '<button class="btn btn-secondary btn-sm btn-block" id="add-step">+ Add email</button>' : '') +
-    `<p class="step-list-note">Day 0 is when the sequence starts (for Auto ones, when the lead moves to ${esc(label)}). Emails only go out 8am to 8pm in the lead's timezone. A reply from the lead stops it and asks you in Slack.</p>`;
+    (isReminders(seq())
+      ? `<p class="step-list-note">Each reminder goes a set time before the lead's call, between 8am and 8pm their time (a time outside that moves to 8am that morning or 7:30pm the evening before). Reminders whose time already passed when they booked are skipped. A reply does not stop them: it shows in Slack and the rest still go. They stop when the lead leaves Upcoming (showed up, no-show, canceled) and restart for the new time after a reschedule.</p>`
+      : `<p class="step-list-note">Day 0 is when the sequence starts (for Auto ones, when the lead moves to ${esc(label)}). Emails only go out 8am to 8pm in the lead's timezone. A reply from the lead stops it and asks you in Slack.</p>`);
 }
 
 function renderEditor() {
@@ -478,7 +502,8 @@ function renderEditor() {
   const fresh = old.cloneNode(false);
   old.replaceWith(fresh);
   if (!s) { fresh.innerHTML = '<p class="muted">No emails yet. Click "+ Add email".</p>'; return; }
-  const d = st.draft || (st.draft = { subject: s.subject, body: s.body, delay_days: s.delay_days, active: s.active, new_thread: !!s.new_thread });
+  const remind = isReminders(seq());
+  const d = st.draft || (st.draft = { subject: s.subject, body: s.body, delay_days: s.delay_days, active: s.active, new_thread: !!s.new_thread, ...splitHours(s.before_hours) });
   const pos = position(s.step);
   const firstActive = (st.steps.find(x => x.active) || st.steps[0])?.step === s.step;
   // Subject of the thread this email would reply in: the one open after the email before it.
@@ -501,17 +526,20 @@ function renderEditor() {
       <label class="choice"><input type="radio" name="f-thread" value="new" ${d.new_thread ? 'checked' : ''}>
         <span><strong>Send as a new email</strong><span class="muted">Its own subject, a fresh thread in their inbox. The emails after it reply in this new thread.</span></span></label>
     </div>`}
-    <div class="field-row">
+    <div class="field-row${remind ? ' field-row-wide' : ''}">
       <label class="field"><span>Subject</span><input type="text" id="f-subject" value="${esc(d.subject)}" maxlength="200"></label>
-      <label class="field field-sm"><span>Send after</span><span class="input-suffix"><input type="number" id="f-delay" min="0" max="90" step="0.5" value="${esc(d.delay_days)}"><em>days</em></span></label>
+      ${remind ? `
+      <label class="field field-sm"><span>Send before the call</span><span class="input-suffix"><input type="number" id="f-before" min="0.5" max="60" step="0.5" value="${esc(d.before_value)}">
+        <select id="f-unit" aria-label="Days or hours"><option value="days"${d.before_unit === 'days' ? ' selected' : ''}>days</option><option value="hours"${d.before_unit === 'hours' ? ' selected' : ''}>hours</option></select></span></label>` : `
+      <label class="field field-sm"><span>Send after</span><span class="input-suffix"><input type="number" id="f-delay" min="0" max="90" step="0.5" value="${esc(d.delay_days)}"><em>days</em></span></label>`}
     </div>
-    <p class="hint">${pos === 1 || firstActive ? 'Days after the sequence starts.' : 'Days after the previous email that is turned on.'}</p>
+    <p class="hint" id="f-timing-hint">${remind ? `Goes ${esc(beforeText(beforeHours(d)))} the lead's call (counted back from the call time, not from the email before it). Each reminder has to be closer to the call than the one before it.` : pos === 1 || firstActive ? 'Days after the sequence starts.' : 'Days after the previous email that is turned on.'}</p>
 
     <label class="field"><span>Message</span><textarea id="f-body" rows="12">${esc(d.body)}</textarea></label>
     <div class="insert-row">
       <span class="muted small">Insert:</span>
-      <button class="chip chip-sm" data-insert="{{first_name}}">First name</button>
-      <button class="chip chip-sm" data-insert="{{booking_link}}">Booking link</button>
+      ${Object.entries(remind ? { first_name: PLACEHOLDERS.first_name, ...REMINDER_PLACEHOLDERS, booking_link: PLACEHOLDERS.booking_link } : PLACEHOLDERS)
+        .map(([k, label]) => `<button class="chip chip-sm" data-insert="{{${k}}}" title="{{${k}}}">${esc(label)}</button>`).join('\n      ')}
       <span class="warn small" id="warn"></span>
     </div>
 
@@ -551,7 +579,9 @@ function renderEditor() {
     syncThread();
     if (!replyMode()) d.subject = $('#f-subject').value;
     d.body = $('#f-body').value;
-    d.delay_days = $('#f-delay').value;
+    if ($('#f-delay')) d.delay_days = $('#f-delay').value;
+    if ($('#f-before')) { d.before_value = $('#f-before').value; d.before_unit = $('#f-unit').value; }
+    if ($('#f-before') && beforeHours(d) > 0) $('#f-timing-hint').textContent = `Goes ${beforeText(beforeHours(d))} the lead's call (counted back from the call time, not from the email before it). Each reminder has to be closer to the call than the one before it.`;
     d.active = $('#f-active').checked;
     $('#f-active-label').textContent = d.active ? 'On' : 'Off';
     const dirty = isStepDirty();
@@ -586,10 +616,12 @@ function renderEditor() {
 function preview(d) {
   const link = (st.settings?.booking_url || seq()?.booking_url || DEFAULT_BOOKING_LINK).replace(/^https:\/\//, '');
   const subj = $('#f-subject')?.disabled ? $('#f-subject').value : d.subject;
-  $('#p-subject').textContent = fillTemplate(subj, { first_name: 'Alex' }) || '(no subject)';
+  const sample = { first_name: 'Alex', call_time: REMINDER_SAMPLE.call_time };
+  $('#p-subject').textContent = fillTemplate(subj, sample) || '(no subject)';
   // Plain web addresses become links, the same as in the email people get. Runs before the booking link is filled in.
   const linked = esc(d.body).replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)\]'"]/g, u => `<a class="preview-link" href="${u}" target="_blank" rel="noopener noreferrer">${u.replace(/^https?:\/\//, '')}</a>`);
-  $('#p-body').innerHTML = fillTemplate(linked, { first_name: 'Alex', booking_link: `<span class="preview-link">${esc(link)}</span>` })
+  $('#p-body').innerHTML = fillTemplate(linked, { ...sample, booking_link: `<span class="preview-link">${esc(link)}</span>`,
+    join_link: `<span class="preview-link">${esc(REMINDER_SAMPLE.join_link)}</span>`, reschedule_link: `<span class="preview-link">${esc(REMINDER_SAMPLE.reschedule_link)}</span>` })
     .replace(/\n/g, '<br>');
 }
 
@@ -600,7 +632,8 @@ async function save() {
   const patch = {
     subject: (locked ? $('#f-subject').value : d.subject).trim(),
     body: d.body.replace(/\s+$/, ''),
-    delay_days: Number(d.delay_days),
+    delay_days: isReminders(seq()) ? 0 : Number(d.delay_days),
+    ...(isReminders(seq()) ? { before_hours: beforeHours(d) } : {}),
     active: d.active,
     new_thread: !!d.new_thread,
     updated_at: new Date().toISOString()
@@ -608,7 +641,8 @@ async function save() {
   if (patch.new_thread && /^re:/i.test(patch.subject)) { toast('A new email needs its own subject, not one starting with "Re:"'); return; }
   if (!patch.subject || !patch.body.trim()) { toast('Subject and message can\'t be empty'); return; }
   if (!Number.isFinite(patch.delay_days) || patch.delay_days < 0 || patch.delay_days > 90) { toast('Days must be between 0 and 90'); return; }
-  if (patch.active && !patch.body.includes('{{booking_link}}') && !(await confirmModal({
+  if ('before_hours' in patch && !(patch.before_hours >= 0.5 && patch.before_hours <= 1440)) { toast('A reminder goes between 30 minutes and 60 days before the call'); return; }
+  if (!isReminders(seq()) && patch.active && !patch.body.includes('{{booking_link}}') && !(await confirmModal({
     title: 'No booking link?', text: 'This email has no {{booking_link}}. That is fine for a "just reply" email. Save anyway?', yes: 'Save anyway'
   }))) return;
 
@@ -634,11 +668,13 @@ async function newStep() {
   const next = Math.max(0, ...st.steps.map(s => s.step)) + 1;
   if (next > MAX_STEPS) { toast(`A sequence can have up to ${MAX_STEPS} emails`); return; }
   const firstSubject = (st.steps[0]?.subject || 'Following up').replace(/^(re:\s*)+/i, '');
-  const fields = {
-    step: next, delay_days: 2, active: false, new_thread: false,
-    subject: `Re: ${firstSubject}`,
-    body: 'Hi {{first_name}},\n\n\n\n{{booking_link}}\n\nJustin'
-  };
+  // A new reminder goes closer to the call than the last one: half its time (2 days -> 1 day, 2 hours -> 1 hour).
+  const lastHours = Math.min(...st.steps.map(s => Number(s.before_hours) || 48));
+  const fields = isReminders(seq())
+    ? { step: next, delay_days: 0, before_hours: lastHours >= 48 ? Math.floor(lastHours / 48) * 24 : Math.max(0.5, Math.round(lastHours) / 2), active: false, new_thread: false,
+        subject: `Re: ${firstSubject}`, body: REMINDER_BODY }
+    : { step: next, delay_days: 2, active: false, new_thread: false,
+        subject: `Re: ${firstSubject}`, body: 'Hi {{first_name}},\n\n\n\n{{booking_link}}\n\nJustin' };
   try {
     await addStep(st.seqId, fields);
     st.steps.push({ ...fields, seq_id: st.seqId });
