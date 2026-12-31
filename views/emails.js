@@ -68,7 +68,7 @@ function renderNav() {
         <div class="seq-group-head">
           <span>${esc(stageLabel(stage))}</span>
           <span>
-            ${stage === REMINDER_STAGE ? `<button class="link small" data-new="${stage}" data-timing="before_call" title="Reminders that go out before the lead's call">+ Reminders</button>` : ''}
+            ${stage === REMINDER_STAGE && !items.some(isReminders) ? `<button class="link small" data-new="${stage}" data-timing="before_call" title="Reminders that go out before the lead's call">+ Reminders</button>` : ''}
             <button class="link small" data-new="${stage}" title="New sequence for ${esc(stageLabel(stage))}">+ New</button>
           </span>
         </div>
