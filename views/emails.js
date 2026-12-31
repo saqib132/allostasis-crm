@@ -482,11 +482,11 @@ function renderSteps() {
 
 function renderStepList() {
   const label = stageLabel(seq().stage);
-  $('#step-list').innerHTML = `<div class="step-list-head">Emails</div>` + st.steps.map(s => `
+  $('#step-list').innerHTML = `<div class="step-list-head">${isReminders(seq()) ? 'Reminders' : 'Emails'}</div>` + st.steps.map(s => `
     <button class="step-item${s.step === st.current ? ' active' : ''}${s.active ? '' : ' off'}" data-step="${s.step}">
       <span class="step-num">${position(s.step)}</span>
       <span class="step-info">
-        <span class="step-day">${!s.active ? 'Off, skipped' : isReminders(seq()) ? esc(beforeText(s.before_hours)) : `Day ${fmtDays(dayOf(s.step))}`}</span>
+        <span class="step-day">${!s.active ? 'Off, skipped' : isReminders(seq()) ? `${esc(beforeText(s.before_hours))} the call` : `Day ${fmtDays(dayOf(s.step))}`}</span>
         <span class="step-subject">${s.active && startsThread(s, st.steps) ? '<span class="new-mail-tag">New email</span>' : ''}${esc(s.active ? subjectFor(s, st.steps) : s.subject)}</span>
       </span>
     </button>`).join('') +
@@ -526,14 +526,14 @@ function renderEditor() {
       <label class="choice"><input type="radio" name="f-thread" value="new" ${d.new_thread ? 'checked' : ''}>
         <span><strong>Send as a new email</strong><span class="muted">Its own subject, a fresh thread in their inbox. The emails after it reply in this new thread.</span></span></label>
     </div>`}
-    <div class="field-row">
+    <div class="field-row${remind ? ' field-row-wide' : ''}">
       <label class="field"><span>Subject</span><input type="text" id="f-subject" value="${esc(d.subject)}" maxlength="200"></label>
       ${remind ? `
-      <label class="field field-sm"><span>Send</span><span class="input-suffix"><input type="number" id="f-before" min="0.5" max="60" step="0.5" value="${esc(d.before_value)}">
+      <label class="field field-sm"><span>Send before the call</span><span class="input-suffix"><input type="number" id="f-before" min="0.5" max="60" step="0.5" value="${esc(d.before_value)}">
         <select id="f-unit" aria-label="Days or hours"><option value="days"${d.before_unit === 'days' ? ' selected' : ''}>days</option><option value="hours"${d.before_unit === 'hours' ? ' selected' : ''}>hours</option></select></span></label>` : `
       <label class="field field-sm"><span>Send after</span><span class="input-suffix"><input type="number" id="f-delay" min="0" max="90" step="0.5" value="${esc(d.delay_days)}"><em>days</em></span></label>`}
     </div>
-    <p class="hint">${remind ? 'Before the lead\'s call. Each reminder has to be closer to the call than the one before it.' : pos === 1 || firstActive ? 'Days after the sequence starts.' : 'Days after the previous email that is turned on.'}</p>
+    <p class="hint" id="f-timing-hint">${remind ? `Goes ${esc(beforeText(beforeHours(d)))} the lead's call (counted back from the call time, not from the email before it). Each reminder has to be closer to the call than the one before it.` : pos === 1 || firstActive ? 'Days after the sequence starts.' : 'Days after the previous email that is turned on.'}</p>
 
     <label class="field"><span>Message</span><textarea id="f-body" rows="12">${esc(d.body)}</textarea></label>
     <div class="insert-row">
@@ -585,6 +585,7 @@ function renderEditor() {
     d.body = $('#f-body').value;
     if ($('#f-delay')) d.delay_days = $('#f-delay').value;
     if ($('#f-before')) { d.before_value = $('#f-before').value; d.before_unit = $('#f-unit').value; }
+    if ($('#f-before') && beforeHours(d) > 0) $('#f-timing-hint').textContent = `Goes ${beforeText(beforeHours(d))} the lead's call (counted back from the call time, not from the email before it). Each reminder has to be closer to the call than the one before it.`;
     d.active = $('#f-active').checked;
     $('#f-active-label').textContent = d.active ? 'On' : 'Off';
     const dirty = isStepDirty();

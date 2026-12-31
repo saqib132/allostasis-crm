@@ -258,6 +258,7 @@ table.grid { width: 100%; min-width: 900px; border-collapse: separate; border-sp
 .input-suffix:has(select) { display: flex; gap: 6px; }
 .input-suffix:has(select) input { padding-right: 10px; min-width: 0; flex: 1; }
 .input-suffix select { width: auto; flex: none; }
+.field-row-wide { grid-template-columns: minmax(0, 1fr) 210px; }
 .hint { margin: -6px 0 0; color: var(--dim); font-size: 12px; }
 .insert-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -4px; }
 .insert-row .warn { margin-left: auto; }
