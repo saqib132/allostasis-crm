@@ -1,4 +1,4 @@
-// Ads page: every Meta campaign, ad set and ad with Meta's numbers (spend, clicks, results) next to what
+// Meta ads page: every Meta campaign, ad set and ad with Meta's numbers (spend, clicks, results) next to what
 // the CRM knows (leads, show-ups, clients, revenue). Click an ad to see everything about it: the picture,
 // text, button, landing page, what Meta optimizes for, the audience, daily spend, placements, age and gender.
 //

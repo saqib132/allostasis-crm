@@ -85,7 +85,7 @@ something new lands on the timeline. "Generate again" forces a fresh one.
 Secrets: `OPENAI_API_KEY` (required) and `OPENAI_MODEL` (optional, default `gpt-6-luna`, the cheapest OpenAI text model in
 Dec 2026; falls back to `gpt-4o-mini` if that model is refused). Each summary costs a fraction of a cent. Uses no n8n runs.
 
-## Meta ads (Ads page)
+## Meta ads (Meta ads page)
 
 n8n workflow CRM 9 ("Meta Ads Daily Sync") reads Justin's ad account with a read-only Meta key (n8n credential
 "Meta Ads (read-only)", a system-user token with `ads_read` only) and calls `crm_ads_ingest(p)` once with everything.
@@ -94,7 +94,7 @@ because Meta keeps revising conversions for a few days. Each run replaces those 
 Meta. Both functions run only with the service key (n8n); signed-in CRM users can read the tables, nobody can write them.
 Successful runs are not saved in n8n, because Meta puts the key inside its paging links.
 
-The Ads page (`views/campaigns.js`, not `ads.js`, and no CSS class starting with `ad-`, because ad blockers hide those)
+The Meta ads page (`views/campaigns.js`, not `ads.js`, and no CSS class starting with `ad-`, because ad blockers hide those)
 shows campaign > ad set > ad with Meta numbers next to CRM numbers. Leads are matched to an ad by the link tags:
 `utm_campaign` = campaign name, `utm_term` = ad set name, `utm_content` = ad name (the same rows the Dashboard counts).
 Renaming an ad in Meta splits its leads between the old and new name. Ad pictures load straight from Meta's image
@@ -130,7 +130,7 @@ For custom wording in the timeline (with names, steps etc.), add a line to `acti
 | `templates.js` | `{{first_name}}` / `{{booking_link}}` filling, which booking link to use, and email thread subjects. |
 | `csv.js` | The one CSV writer (quoting, Excel formula guard, download). |
 | `config.js` | Supabase URL and publishable key, booking page links. |
-| `views/*.js` | One file per page (dashboard, leads, pipeline, activity, emails, settings, campaigns = the Ads page). They only use the shared files above. |
+| `views/*.js` | One file per page (dashboard, leads, pipeline, activity, emails, settings, campaigns = the Meta ads page). They only use the shared files above. |
 
 If you find yourself copying a function into a second file, move it into one of the shared files instead and import it.
 

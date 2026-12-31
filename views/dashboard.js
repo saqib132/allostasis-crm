@@ -218,7 +218,7 @@ function render() {
         <p class="muted small">Click a name to open its ad sets or ads. Click any number to see those leads. FB / IG is where the ad was shown (Facebook or Instagram).</p>
       </header>
       <div id="camp-tree"></div>
-      <p class="muted small dash-foot">Names come from the tags on each Meta ad: utm_campaign, utm_term (ad set) and utm_content (ad). Revenue is what each lead has paid on Stripe (minus refunds), credited to the ad that brought them in. Spend, clicks, cost per lead and each ad's details are on the Ads page.</p>
+      <p class="muted small dash-foot">Names come from the tags on each Meta ad: utm_campaign, utm_term (ad set) and utm_content (ad). Revenue is what each lead has paid on Stripe (minus refunds), credited to the ad that brought them in. Spend, clicks, cost per lead and each ad's details are on the Meta ads page.</p>
     </section>`;
   renderAds();
   wireTrend();
