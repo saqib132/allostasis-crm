@@ -7,7 +7,7 @@ import {
 import { esc, toast, confirmModal, STATUS, stageLabel, pill } from '../ui.js';
 import { openDrawer } from '../drawer.js';
 import { STAGE_ORDER } from '../actions.js';
-import { fillTemplate, startsThread, subjectFor, threadSubjectAfter, beforeText, REMINDER_SAMPLE } from '../templates.js';
+import { fillTemplate, startsThread, subjectFor, threadSubjectAfter, beforeText, REMINDER_SAMPLE, PLACEHOLDERS, REMINDER_PLACEHOLDERS } from '../templates.js';
 import { DEFAULT_BOOKING_LINK } from '../config.js';
 
 const MAX_STEPS = 30;
@@ -538,12 +538,8 @@ function renderEditor() {
     <label class="field"><span>Message</span><textarea id="f-body" rows="12">${esc(d.body)}</textarea></label>
     <div class="insert-row">
       <span class="muted small">Insert:</span>
-      <button class="chip chip-sm" data-insert="{{first_name}}">First name</button>
-      ${remind ? `
-      <button class="chip chip-sm" data-insert="{{call_time}}">Call time</button>
-      <button class="chip chip-sm" data-insert="{{join_link}}">Zoom link</button>
-      <button class="chip chip-sm" data-insert="{{reschedule_link}}">Reschedule link</button>` : `
-      <button class="chip chip-sm" data-insert="{{booking_link}}">Booking link</button>`}
+      ${Object.entries(remind ? { first_name: PLACEHOLDERS.first_name, ...REMINDER_PLACEHOLDERS, booking_link: PLACEHOLDERS.booking_link } : PLACEHOLDERS)
+        .map(([k, label]) => `<button class="chip chip-sm" data-insert="{{${k}}}" title="{{${k}}}">${esc(label)}</button>`).join('\n      ')}
       <span class="warn small" id="warn"></span>
     </div>
 
