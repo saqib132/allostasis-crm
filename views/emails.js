@@ -68,7 +68,7 @@ function renderNav() {
         <div class="seq-group-head">
           <span>${esc(stageLabel(stage))}</span>
           <span>
-            ${stage === REMINDER_STAGE ? `<button class="link small" data-new="${stage}" data-timing="before_call" title="Reminders that go out before the lead's call">+ Reminders</button>` : ''}
+            ${stage === REMINDER_STAGE && !items.some(isReminders) ? `<button class="link small" data-new="${stage}" data-timing="before_call" title="Reminders that go out before the lead's call">+ Reminders</button>` : ''}
             <button class="link small" data-new="${stage}" title="New sequence for ${esc(stageLabel(stage))}">+ New</button>
           </span>
         </div>
@@ -496,6 +496,16 @@ function renderStepList() {
       : `<p class="step-list-note">Day 0 is when the sequence starts (for Auto ones, when the lead moves to ${esc(label)}). Emails only go out 8am to 8pm in the lead's timezone. A reply from the lead stops it and asks you in Slack.</p>`);
 }
 
+// Plain words under the follow-up delay box, e.g. "0 = as soon as they enter No-show".
+function afterHint(days, first) {
+  const n = Number(days) || 0;
+  const label = stageLabel(seq().stage);
+  if (first) return n === 0
+    ? `Goes as soon as they enter ${label} (within a few minutes, between 8am and 8pm their time).`
+    : `Goes ${fmtDays(n)} day${n === 1 ? '' : 's'} after they enter ${label}.`;
+  return n === 0 ? 'Goes right after the email before it.' : `Goes ${fmtDays(n)} day${n === 1 ? '' : 's'} after the email before it (the one before that is turned on).`;
+}
+
 function renderEditor() {
   const s = current();
   const old = $('#editor');
@@ -526,14 +536,14 @@ function renderEditor() {
       <label class="choice"><input type="radio" name="f-thread" value="new" ${d.new_thread ? 'checked' : ''}>
         <span><strong>Send as a new email</strong><span class="muted">Its own subject, a fresh thread in their inbox. The emails after it reply in this new thread.</span></span></label>
     </div>`}
-    <div class="field-row${remind ? ' field-row-wide' : ''}">
+    <div class="field-row field-row-wide">
       <label class="field"><span>Subject</span><input type="text" id="f-subject" value="${esc(d.subject)}" maxlength="200"></label>
       ${remind ? `
       <label class="field field-sm"><span>Send before the call</span><span class="input-suffix"><input type="number" id="f-before" min="0.5" max="60" step="0.5" value="${esc(d.before_value)}">
         <select id="f-unit" aria-label="Days or hours"><option value="days"${d.before_unit === 'days' ? ' selected' : ''}>days</option><option value="hours"${d.before_unit === 'hours' ? ' selected' : ''}>hours</option></select></span></label>` : `
-      <label class="field field-sm"><span>Send after</span><span class="input-suffix"><input type="number" id="f-delay" min="0" max="90" step="0.5" value="${esc(d.delay_days)}"><em>days</em></span></label>`}
+      <label class="field field-sm"><span>${firstActive ? `Days after entering ${esc(stageLabel(seq().stage))}` : 'Days after the email before'}</span><span class="input-suffix"><input type="number" id="f-delay" min="0" max="90" step="0.5" value="${esc(d.delay_days)}"><em>days</em></span></label>`}
     </div>
-    <p class="hint" id="f-timing-hint">${remind ? `Goes ${esc(beforeText(beforeHours(d)))} the lead's call (counted back from the call time, not from the email before it). Each reminder has to be closer to the call than the one before it.` : pos === 1 || firstActive ? 'Days after the sequence starts.' : 'Days after the previous email that is turned on.'}</p>
+    <p class="hint" id="f-timing-hint">${remind ? `Goes ${esc(beforeText(beforeHours(d)))} the lead's call (counted back from the call time, not from the email before it). Each reminder has to be closer to the call than the one before it.` : afterHint(d.delay_days, firstActive)}</p>
 
     <label class="field"><span>Message</span><textarea id="f-body" rows="12">${esc(d.body)}</textarea></label>
     <div class="insert-row">
@@ -580,6 +590,7 @@ function renderEditor() {
     if (!replyMode()) d.subject = $('#f-subject').value;
     d.body = $('#f-body').value;
     if ($('#f-delay')) d.delay_days = $('#f-delay').value;
+    if ($('#f-delay')) $('#f-timing-hint').textContent = afterHint(d.delay_days, firstActive);
     if ($('#f-before')) { d.before_value = $('#f-before').value; d.before_unit = $('#f-unit').value; }
     if ($('#f-before') && beforeHours(d) > 0) $('#f-timing-hint').textContent = `Goes ${beforeText(beforeHours(d))} the lead's call (counted back from the call time, not from the email before it). Each reminder has to be closer to the call than the one before it.`;
     d.active = $('#f-active').checked;
